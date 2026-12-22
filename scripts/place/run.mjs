@@ -55,21 +55,21 @@ async function judge(sheet) {
 export async function placeGate({ file, seconds, script, lang, sheet, hear = checkSpoken, look = judge }) {
   const hard = [];
   const still = stillness(grayFrames(file, 10, 270, 480), 10);
-  if (still.longest > STILL_MAX) hard.push(`still: ${still.longest} s without a visible change (at ${still.at} s)`);
+  if (still.longest > STILL_MAX) hard.push(`تصویر ${still.longest} ثانیه بی‌حرکت مانده (ثانیهٔ ${still.at})`);
   contactSheet(file, seconds, sheet);
   const heard = await hear({ project: "siraj", lang, script, media: file, waitMinutes: 40 }).catch((e) => ({ verdict: "could_not_run", why: [String(e.message)] }));
-  if (heard.verdict !== "pass") hard.push(`spoken: ${heard.verdict} (${(heard.why ?? []).join("; ").slice(0, 120)})`);
+  if (heard.verdict !== "pass") hard.push(heard.verdict === "fail" ? "صدای گوینده با متن یکی نیست" : "شنیدن صدا اجرا نشد");
   let seen = { score: null, why: "" };
   try {
     seen = await look(sheet);
   } catch (error) {
     seen.why = String(error.message).slice(0, 120);
   }
-  if (!Number.isFinite(seen.score)) hard.push(`picture judge: could not run (${seen.why ?? ""})`);
-  else if (seen.score < PASS_SCORE) hard.push(`picture score ${seen.score} under ${PASS_SCORE}`);
-  if (seen.person) hard.push("figures: the judge saw a person or a figure");
+  if (!Number.isFinite(seen.score)) hard.push("داوری تصویر اجرا نشد");
+  else if (seen.score < PASS_SCORE) hard.push(`نمرهٔ تصویر ${seen.score} است`);
+  if (seen.person) hard.push("داور در تصویر آدم یا پیکره دید");
   // the result belongs to exactly this file
-  return { pass: hard.length === 0, hard, still, heard: { verdict: heard.verdict, score: heard.score ?? null }, seen, sha256: crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") };
+  return { pass: hard.length === 0, hard, still, heard: { verdict: heard.verdict, score: heard.score ?? null, why: heard.why ?? [] }, seen, sha256: crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") };
 }
 
 export async function placeJob(job, { stills = false } = {}) {
@@ -128,6 +128,8 @@ export async function placeJob(job, { stills = false } = {}) {
   fs.writeFileSync(path.join(out, `${job.id}.qa.json`), `${JSON.stringify(gate, null, 1)}\n`);
   const manifest = {
     ...manifestOf(props, voice, null, seconds),
+    // the level was measured above (placeJob stops otherwise); every plate of every frame was checked while it was
+    // drawn (src/place/kit.js: a plate outside the safe part, or on another plate, stops the render)
     checks: { audio: true, safeFrame: true },
     qa: { style: "place", pass: gate.pass, hold: !gate.pass, score: gate.seen.score ?? null, tries: 1, reasons: gate.hard.slice(0, 6), fingerprint: { style: "place", film: keyOf(props) }, template: keyOf(props), shots: 7, longestStillS: gate.still.longest, spoken: gate.heard, sha256: gate.sha256 },
   };

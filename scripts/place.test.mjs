@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import * as middle from "../src/place/films/middle.plan.js";
+import { plateProblem } from "../src/place/kit.js";
 import { isPlace, placeGate, spokenLines } from "./place/run.mjs";
 
 const line = (id, seconds, n = 6) => ({ id, seconds, words: Array.from({ length: n }, (_, i) => ({ text: `w${i}`, start: (seconds * i) / n, end: (seconds * (i + 1)) / n })) });
@@ -29,6 +30,14 @@ test("only the film that was directed is drawn in this look, and only in its lan
   assert.equal(isPlace({ ...p, lang: "fa" }, {}), false);
   assert.equal(isPlace({ ...p, format: "only" }, {}), false);
   assert.equal(isPlace(p, { SIRAJ_PLACE: "off" }), false);
+});
+
+test("letters stand where a phone shows them, and never on one another", () => {
+  assert.equal(plateProblem([65, 1448, 915, 1552]), null);
+  assert.match(plateProblem([10, 300, 500, 500]), /outside/);
+  assert.match(plateProblem([100, 120, 500, 300]), /outside/);
+  assert.match(plateProblem([200, 1448, 1000, 1552]), /buttons/);
+  assert.match(plateProblem([100, 300, 500, 500], [[400, 450, 900, 700]]), /another plate/);
 });
 
 test("a voice without a time for every word is refused, not guessed", () => {

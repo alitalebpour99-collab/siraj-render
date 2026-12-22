@@ -32,13 +32,23 @@ const proj=v=>{const p=v.clone().project(cam);return [(p.x+1)/2*W,(1-p.y)/2*H];}
 const lower=px=>cam.setViewOffset(W,H,0,-px,W,H);
 return {R,gl,scene,cam,add,rnd,day,proj,lower,floorY:-.42};}
 
+/** Where letters may stand on a phone: clear of the page's name on top, its buttons on the right and its caption below. */
+export const SAFE={left:40,right:1040,top:200,bottom:1600,buttonsFrom:1150,buttonsLeft:965};
+/** Why a plate may not stand here, or null: outside the safe part, or on top of another plate of the same frame. */
+export function plateProblem(r,others=[]){const [x0,y0,x1,y1]=r;
+if(x0<SAFE.left||x1>SAFE.right||y0<SAFE.top||y1>SAFE.bottom)return 'outside the safe part of the screen';
+if(y1>SAFE.buttonsFrom&&x1>SAFE.buttonsLeft)return 'under the buttons of the app';
+if(others.some(([a,b,c,d])=>x0<c&&a<x1&&y0<d&&b<y1))return 'on top of another plate';return null;}
 /** Plates, letters and the captions that follow the voice, on the 2D canvas `c`. */
 export function letters(c){
+let laid=[];
+/** A new frame begins: its plates are checked against each other. */
+const begin=()=>{laid=[];};
 const font=(s,wt=600)=>`${wt} ${s}px Garamond`;
-function plate(cx,cy,wd,h,a=.94){c.globalAlpha*=a;c.fillStyle=IVORY;c.beginPath();c.roundRect(cx-wd/2,cy-h/2,wd,h,18);c.fill();c.globalAlpha/=a;c.strokeStyle='rgba(31,92,69,.55)';c.lineWidth=2.5;c.stroke();}
+function plate(cx,cy,wd,h,a=.94){const box=[cx-wd/2,cy-h/2,cx+wd/2,cy+h/2],bad=plateProblem(box,laid);if(bad)throw new Error(`a plate stands ${bad}: ${box.map(Math.round).join(', ')}`);laid.push(box);c.globalAlpha*=a;c.fillStyle=IVORY;c.beginPath();c.roundRect(cx-wd/2,cy-h/2,wd,h,18);c.fill();c.globalAlpha/=a;c.strokeStyle='rgba(31,92,69,.55)';c.lineWidth=2.5;c.stroke();}
 const fade=(t,a,b,d=.28)=>cl((t-a)/d)*cl((b-t)/d);
 function line(ws,cx,y,size,t,big){c.font=font(size,big?700:600);const sp=c.measureText(' ').width,tot=ws.reduce((a,q)=>a+c.measureText(q[0]).width,0)+sp*(ws.length-1);let x=cx-tot/2;c.textAlign='left';for(const [q,a,b] of ws){c.fillStyle=t>=a&&t<b+.08?'#b97a14':GREEN;c.fillText(q,x,y);x+=c.measureText(q).width+sp;}c.textAlign='center';}
 /** A line's words in short groups, never one word alone. */
 function groups(ws){const gr=[];let g=[];ws.forEach((q,k)=>{g.push(q);const next=ws[k+1]?.[0]??'';if(g.length>=5||(/\.$/.test(q[0])&&g.length>=2)||(/[,.:?]$/.test(q[0])&&(g.length>=4||/^(with|and|word)$/i.test(next)))||(g.length>=2&&/^(between|with|and)$/i.test(next))){gr.push(g);g=[];}});if(g.length)gr.push(g);for(let k=1;k<gr.length;k++)if(gr[k].length===1&&gr[k-1].length===5)gr[k].unshift(...gr[k-1].splice(3));return gr;}
 function captions(lines,t,y=1500){for(const l of lines){const ws=l.w,gr=groups(ws),i=gr.findIndex((r,k)=>t>=r[0][1]-.06&&t<(gr[k+1]?.[0][1]-.06||ws.at(-1)[2]+.35));if(i<0)continue;c.font=font(62);const wd=c.measureText(gr[i].map(q=>q[0]).join(' ')).width+80;plate(490,y,wd,104);line(gr[i],490,y+2,62,t);}}
-return {font,plate,fade,line,captions};}
+return {begin,font,plate,fade,line,captions};}

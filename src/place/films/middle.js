@@ -93,8 +93,8 @@ function pose(t){
  day(t);for(const b of beads){const e=S5((t-b.at)/1.5);b.m.position.x=mix(b.home,b.rest,e);b.m.rotation.z=-(b.m.position.x-b.home)/.056;}
  const [p,l]=camAt(t);let push=0;for(const [a,b] of [[7.2,9.55],[13.4,16.5],[18.3,22.2]])push+=cl((t-a)/(b-a))*(1-S5((t-b)/1.95))*.07;p.lerp(l,push);p.x+=.03*Math.sin(t/2.1);p.sub(l).multiplyScalar(mix(1,.93,wide(t))).add(l);lower(mix(40,170,wide(t)));cam.position.copy(p);cam.lookAt(l);cam.updateMatrixWorld();return {cur,tR,tL};
 }
-const out=document.createElement('canvas');out.width=W;out.height=H;const c=out.getContext('2d');const {font,plate,fade,line,captions}=letters(c);
-function hud(r,t,s){c.textBaseline='middle';c.textAlign='center';
+const out=document.createElement('canvas');out.width=W;out.height=H;const c=out.getContext('2d');const {begin,font,plate,fade,line,captions}=letters(c);
+function hud(r,t,s){begin();c.textBaseline='middle';c.textAlign='center';
  // the question, word by word, is the hook's caption
  const h=L[0].w;const he=h.at(-1)[2]+.22;if(r<he){const a=cl((he-r)/.25);c.globalAlpha=a;const rows=[h.slice(0,4),h.slice(4,7)];const sub=h.slice(7);c.font=font(98,700);const wd=Math.max(...rows.map(r=>c.measureText(r.map(q=>q[0]).join(' ')).width))+76;plate(500,430,wd,sub.length&&r>sub[0][1]-.1?392:290);rows.forEach((r,i)=>line(r,500,362+i*112,98,r,true));if(r>sub[0][1]-.1)line(sub,500,572,62,r);c.globalAlpha=1;}
  else captions(L.slice(1),r);
