@@ -30,14 +30,14 @@ const PLANS = { "middle/three": { plan: middle, langs: ["en"], coverAt: 2.9 } };
 const keyOf = (p) => `${p?.format}/${p?.episode}`;
 export const isPlace = (p, env = process.env) => env.SIRAJ_PLACE !== "off" && p?.kind === "insight" && Boolean(PLANS[keyOf(p)]?.langs.includes(p.lang));
 
-/** The voice's lines with the text of each word: the caption shows what is said, when it is said. */
+/** The voice's lines with the text of each word (the service gives its times in milliseconds): the caption shows what is said, when it is said. */
 export function spokenLines(narration, voice) {
   return narration.map((n) => {
     const v = voice.lines.find((l) => l.id === n.id);
     check(v?.file, `the voice has the line ${n.id}`);
     const words = n.say.trim().split(/\s+/);
     check(v.words?.length === words.length, `line ${n.id}: a time for each of its ${words.length} words`);
-    return { id: n.id, file: v.file, seconds: v.seconds, words: words.map((text, i) => ({ text, start: v.words[i][0], end: v.words[i][1] })) };
+    return { id: n.id, file: v.file, seconds: v.seconds, words: words.map((text, i) => ({ text, start: v.words[i][0] / 1000, end: v.words[i][1] / 1000 })) };
   });
 }
 

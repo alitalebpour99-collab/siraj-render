@@ -34,6 +34,7 @@ test("only the film that was directed is drawn in this look, and only in its lan
 test("a voice without a time for every word is refused, not guessed", () => {
   const say = [{ id: "hook", say: "one two three" }];
   assert.throws(() => spokenLines(say, { lines: [{ id: "hook", file: "x", seconds: 1, words: [[0, 1]] }] }), /a time for each/);
+  assert.deepEqual(spokenLines(say, { lines: [{ id: "hook", file: "x", seconds: 1, words: [[0, 300], [350, 600], [610, 990]] }] })[0].words[1], { text: "two", start: 0.35, end: 0.6 }, "the service counts in milliseconds");
   assert.throws(() => spokenLines(say, { lines: [] }), /has the line hook/);
 });
 
