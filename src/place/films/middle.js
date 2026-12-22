@@ -55,11 +55,10 @@ const rib=c=>new THREE.MeshPhysicalMaterial({color:c,roughness:.42,sheen:1,sheen
 function ribbon(col){const o=new THREE.Mesh(grid(40,1),rib(col));o.castShadow=o.receiveShadow=true;o.frustumCulled=false;scene.add(o);return o;}
 const ribV=ribbon('#1c7a55'),ribW=ribbon('#d08a1c');
 function setRib(o,x0,y0,grow){const pts=[V(x0,y0,D/2-.5),V(x0,y0,D/2-.02),V(x0+.004,y0-.012,D/2+.03),V(x0+.02,y0-.13,D/2+.075),V(x0+.03,-.2,D/2+.1),V(x0+.05,-.395,D/2+.17),V(x0+.1,-.412,D/2+.42)];const c=new THREE.CatmullRomCurve3(pts,false,'centripetal');const a=o.geometry.attributes.position;for(let i=0;i<=40;i++){const p=c.getPoint(cl(i/40*grow));for(let j=0;j<2;j++)a.setXYZ(j*41+i,p.x+(j-.5)*.05,p.y,p.z);}a.needsUpdate=true;o.geometry.computeVertexNormals();o.visible=grow>.02;}
-// ---- the string with one bead for each way of counting: its left end is the last page, its right end the first
-const SX=.88,SZ=1.27,SY=floorY+.045;const cord=add(new THREE.CylinderGeometry(.009,.009,SX*2+.1,10),std('#7a4a22',{roughness:.6}),0,SY,SZ);cord.rotation.z=Math.PI/2;
-for(const s of [-1,1])add(new THREE.SphereGeometry(.05,24,18),new THREE.MeshPhysicalMaterial({color:'#6d4322',roughness:.4,clearcoat:.4}),s*(SX+.06),SY+.004,SZ);
+// ---- the string with one bead for each way of counting: to the left lies the last page, to the right the first; it runs out of the picture on both sides, no bead is ever cut
+const SX=.88,SZ=1.27,SY=floorY+.045;const cord=add(new THREE.CylinderGeometry(.009,.009,4.4,10),std('#7a4a22',{roughness:.6}),0,SY,SZ);cord.rotation.z=Math.PI/2;
 const mark=add(new THREE.CylinderGeometry(.034,.034,.012,24),std(GOLD,{metalness:.7,roughness:.35}),0,SY,SZ);mark.rotation.z=Math.PI/2;
-const beadAt=p=>SX*(1-2*(p-.5)/PAGES);const beads=[['verses','#1c7a55',9.9],['words','#d08a1c',22.9],['letters','#c2582a',24.1]].map(([id,col,at],k)=>({id,at,rest:beadAt(PG[id])+(id==='words'?-.034:id==='letters'?.034:0),home:SX-.07-.115*k,m:add(new THREE.SphereGeometry(.056,32,24),new THREE.MeshPhysicalMaterial({color:col,roughness:.28,clearcoat:.8,clearcoatRoughness:.2}),0,SY+.006,SZ)}));
+const beadAt=p=>SX*(1-2*(p-.5)/PAGES);const beads=[['verses','#1c7a55',9.9],['words','#d08a1c',22.9],['letters','#c2582a',24.1]].map(([id,col,at],k)=>({id,at,rest:beadAt(PG[id])+(id==='words'?-.034:id==='letters'?.034:0),home:.3+.115*k,m:add(new THREE.SphereGeometry(.056,32,24),new THREE.MeshPhysicalMaterial({color:col,roughness:.28,clearcoat:.8,clearcoatRoughness:.2}),0,SY+.006,SZ)}));
 // ---- story: spread by time. pages 301|302 -> 375|376 -> 301|302
 const F0=[-.75,2.35],F1=[3.75,6.05],F2=[10.15,12.25];
 const KEYS=[ // time, position, look
