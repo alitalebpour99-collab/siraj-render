@@ -22,7 +22,7 @@ export const PASS_SCORE = 8;
 const SAFE = { left: 56, right: 888, top: 232, bottom: 1583 };
 
 /** Gray frames of the video (w × h) at `fps`, as one Buffer per frame. */
-function grayFrames(file, fps, w, h, crop = null) {
+export function grayFrames(file, fps, w, h, crop = null) {
   const vf = [`fps=${fps}`, crop ? `crop=${crop}` : null, `scale=${w}:${h}`, "format=gray"].filter(Boolean).join(",");
   const r = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-vf", vf, "-f", "rawvideo", "-"], { maxBuffer: 1 << 30 });
   if (r.status !== 0) throw new Error("qa: ffmpeg could not read the frames");

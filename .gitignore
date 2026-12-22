@@ -22,3 +22,9 @@ keep/
 
 # the approved «چراغ» style frame the QA judge compares with (owner, 2026-11-20)
 !refs/chiragh-style.jpg
+
+# the place look (22 Dec 2026): our own humming, and the approved draft the judge compares with
+!public/place/hum.mp3
+!refs/place-style.jpg
+/node_modules
+.work-job.cjs

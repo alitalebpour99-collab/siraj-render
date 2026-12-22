@@ -1,0 +1,62 @@
+// The place look (22 Dec 2026): the film follows the voice, the leaves are heard where they land, and a check that could
+// not run holds the film. Run: node --experimental-strip-types --test scripts/place.test.mjs
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import * as middle from "../src/place/films/middle.plan.js";
+import { plateProblem } from "../src/place/kit.js";
+import { isPlace, placeGate, spokenLines } from "./place/run.mjs";
+
+const line = (id, seconds, n = 6) => ({ id, seconds, words: Array.from({ length: n }, (_, i) => ({ text: `w${i}`, start: (seconds * i) / n, end: (seconds * (i + 1)) / n })) });
+const voice = (k) => ["hook", "verses", "words", "letters", "end"].map((id, i) => line(id, [3.5, 6, 6, 5.5, 4.2][i] * k));
+
+test("a slower or a quicker voice moves the picture with it: each line meets its own scene", () => {
+  for (const k of [0.8, 1, 1.3]) {
+    const L = middle.placed(voice(k));
+    const back = middle.warp(L);
+    const starts = [0.25, 4.15, 10.55, 16.95, 22.9];
+    L.forEach((l, i) => assert.ok(Math.abs(back(l.at) - starts[i]) < 1e-6, `${l.id} at ${k}`));
+    for (let t = 0, last = -1; t < middle.secondsOf(L); t += 0.05) { const x = back(t); assert.ok(x > last); last = x; }
+    for (let i = 1; i < L.length; i++) assert.ok(L[i].at - L[i - 1].w.at(-1)[2] >= 0.3, "a breath between two lines");
+  }
+});
+
+test("only the film that was directed is drawn in this look, and only in its language", () => {
+  const p = { kind: "insight", lang: "en", format: "middle", episode: "three" };
+  assert.equal(isPlace(p, {}), true);
+  assert.equal(isPlace({ ...p, lang: "fa" }, {}), false);
+  assert.equal(isPlace({ ...p, format: "only" }, {}), false);
+  assert.equal(isPlace(p, { SIRAJ_PLACE: "off" }), false);
+});
+
+test("letters stand where a phone shows them, and never on one another", () => {
+  assert.equal(plateProblem([65, 1448, 915, 1552]), null);
+  assert.match(plateProblem([10, 300, 500, 500]), /outside/);
+  assert.match(plateProblem([100, 120, 500, 300]), /outside/);
+  assert.match(plateProblem([200, 1448, 1000, 1552]), /buttons/);
+  assert.match(plateProblem([100, 300, 500, 500], [[400, 450, 900, 700]]), /another plate/);
+});
+
+test("a voice without a time for every word is refused, not guessed", () => {
+  const say = [{ id: "hook", say: "one two three" }];
+  assert.throws(() => spokenLines(say, { lines: [{ id: "hook", file: "x", seconds: 1, words: [[0, 1]] }] }), /a time for each/);
+  assert.deepEqual(spokenLines(say, { lines: [{ id: "hook", file: "x", seconds: 1, words: [[0, 300], [350, 600], [610, 990]] }] })[0].words[1], { text: "two", start: 0.35, end: 0.6 }, "the service counts in milliseconds");
+  assert.throws(() => spokenLines(say, { lines: [] }), /has the line hook/);
+});
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "place-"));
+const clip = (name, src) => { const f = path.join(dir, name); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", src, "-t", "4", "-pix_fmt", "yuv420p", f]); return f; };
+const good = { hear: async () => ({ verdict: "pass", score: 0.97 }), look: async () => ({ score: 8.8, person: false }) };
+const gate = (file, over = {}) => placeGate({ file, seconds: 4, script: "a", lang: "en", sheet: path.join(dir, "s.jpg"), ...good, ...over });
+
+test("the gate: passes a moving film; holds it when a check fails, crashes or did not run", async () => {
+  const moving = clip("m.mp4", "testsrc2=s=270x480:r=30");
+  assert.equal((await gate(moving)).pass, true);
+  assert.match((await gate(moving)).sha256, /^[0-9a-f]{64}$/);
+  for (const over of [{ hear: async () => ({ verdict: "could_not_run", why: ["listener is not set up"] }) }, { hear: async () => ({ verdict: "fail" }) }, { hear: async () => { throw new Error("x"); } }, { look: async () => { throw new Error("x"); } }, { look: async () => ({ score: null }) }, { look: async () => ({ score: 8.4 }) }, { look: async () => ({ score: 9, person: true }) }])
+    assert.equal((await gate(moving, over)).pass, false);
+  assert.equal((await gate(clip("s.mp4", "color=c=beige:s=270x480:r=30"))).pass, false);
+});

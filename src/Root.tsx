@@ -15,6 +15,7 @@ import { DEFAULT_STUDIO } from "./studio";
 import { FPS, H, W } from "./theme";
 import { cardTimeline, countsTimeline, insightTimeline } from "./timelines";
 import { WaitingCompositions } from "./Waiting";
+import { PlaceFilm, type PlaceProps } from "./place/PlaceFilm";
 import { Chiragh, ChiraghCover, type ChiraghProps } from "./chiragh/Chiragh";
 
 const release: Release = {
@@ -99,6 +100,7 @@ const noBoard: ChiraghProps = { storyboard: null };
 export const Root: React.FC = () => (
   <>
     <Composition id="chiragh" component={Chiragh} {...reel} durationInFrames={300} defaultProps={noBoard} calculateMetadata={({ props }: { props: ChiraghProps }) => ({ durationInFrames: props.storyboard ? Math.ceil(props.storyboard.total * FPS) : 300 })} />
+    <Composition id="place" component={PlaceFilm} {...reel} durationInFrames={300} defaultProps={{ film: "", data: null, seconds: 10 }} calculateMetadata={({ props }: { props: PlaceProps }) => ({ durationInFrames: Math.round(props.seconds * FPS) })} />
     <Composition id="chiragh-cover" component={ChiraghCover} {...reel} durationInFrames={1} defaultProps={noBoard} />
     {LANGS.map((lang) => (
       <React.Fragment key={lang}>
