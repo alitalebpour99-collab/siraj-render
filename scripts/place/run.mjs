@@ -1,0 +1,137 @@
+// One film of the place look, end to end, after fetch and voice:
+//   1. the numbers of the job are the ones the film was directed for, else it is not drawn;
+//   2. the voice's lines are laid out with their word times, the picture follows them;
+//   3. drawn frame by frame (Remotion, src/place/), the sound laid under it (sound.mjs), levelled to −14 LUFS;
+//   4. the gate, on the finished file: nothing still for more than 2.5 s, Whisper hears the script, the picture judge gives
+//      8.5 or more, no figure. A check that could not run counts as failed. A film that did not pass is HELD, with its
+//      reasons; and every Siraj film waits for Ali's tap in any case (the service's approval mode).
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { bundle } from "@remotion/bundler";
+import { renderMedia, selectComposition } from "@remotion/renderer";
+import * as middle from "../../src/place/films/middle.plan.js";
+import { contactSheet, grayFrames, stillness } from "../chiragh/qa.mjs";
+import { gemini, jsonIn, textOf } from "../chiragh/vertex.mjs";
+import { levelFilter, loudness, meets } from "../finish.mjs";
+import { DataChanged, check, same } from "../lib.mjs";
+import { manifestOf } from "../manifest.mjs";
+import { checkSpoken } from "./listener-client.mjs";
+import { mix } from "./sound.mjs";
+
+export const PASS_SCORE = 8.5;
+const STILL_MAX = 2.5;
+const FPS = 30;
+const readJson = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null);
+
+/** The films there are, with their clock; English only until a Persian one is directed. */
+const PLANS = { "middle/three": { plan: middle, langs: ["en"], coverAt: 2.9 } };
+const keyOf = (p) => `${p?.format}/${p?.episode}`;
+export const isPlace = (p, env = process.env) => env.SIRAJ_PLACE !== "off" && p?.kind === "insight" && Boolean(PLANS[keyOf(p)]?.langs.includes(p.lang));
+
+/** The voice's lines with the text of each word: the caption shows what is said, when it is said. */
+export function spokenLines(narration, voice) {
+  return narration.map((n) => {
+    const v = voice.lines.find((l) => l.id === n.id);
+    check(v?.file, `the voice has the line ${n.id}`);
+    const words = n.say.trim().split(/\s+/);
+    check(v.words?.length === words.length, `line ${n.id}: a time for each of its ${words.length} words`);
+    return { id: n.id, file: v.file, seconds: v.seconds, words: words.map((text, i) => ({ text, start: v.words[i][0], end: v.words[i][1] })) };
+  });
+}
+
+const CRITERIA = ["hook: the first frame shows the book in motion and the question can be read at once", "object: one real object carries the whole idea; what happens to it shows what is being said", "movement: the camera and the object move calmly the whole time; nothing stands still like a slide", "legible: every plate and caption is large and clear on a phone, nothing is cut off, nothing covers something important", "light: warm, believable light and materials, like a calm studio film; nothing looks like a toy", "frame: the whole tall picture is used well, no large dead area", "ending: the three answers can be compared at a glance", "respect: calm and respectful; no person, face or figure"];
+async function judge(sheet) {
+  const style = path.resolve("refs", "place-style.jpg");
+  const image = (f) => ({ inlineData: { mimeType: "image/jpeg", data: fs.readFileSync(f).toString("base64") } });
+  const parts = [{ text: "Image 1: frames of a film whose look the owner approved (its framing may be improved on)." }, image(style), { text: "Image 2: a contact sheet of a NEW film, one frame a second, left to right, top to bottom." }, image(sheet), { text: `You are a strict short-video art director. Score the NEW film from 0 to 10 with one decimal: 10 is the best explainer Reels there are, 8.5 is good enough to publish, under 7 is weak. Do not round up.\n${CRITERIA.map((c, i) => `${i + 1}. ${c}`).join("\n")}\nReturn JSON only: {"score": number, "person_depicted": boolean, "issues": [short strings]}` }];
+  const looks = [];
+  for (let k = 0; k < 2; k++) looks.push(jsonIn(textOf(await gemini("gemini-3.5-flash", { contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 6000 } }, { what: "place-judge", tries: 5 }))));
+  // the lower of two looks: a film that passes only once has not passed
+  return { score: Math.min(...looks.map((l) => Number(l.score))), looks: looks.map((l) => l.score), person: looks.some((l) => l.person_depicted), issues: [...new Set(looks.flatMap((l) => l.issues ?? []))].slice(0, 6) };
+}
+
+export async function placeGate({ file, seconds, script, lang, sheet, hear = checkSpoken, look = judge }) {
+  const hard = [];
+  const still = stillness(grayFrames(file, 10, 270, 480), 10);
+  if (still.longest > STILL_MAX) hard.push(`still: ${still.longest} s without a visible change (at ${still.at} s)`);
+  contactSheet(file, seconds, sheet);
+  const heard = await hear({ project: "siraj", lang, script, media: file, waitMinutes: 40 }).catch((e) => ({ verdict: "could_not_run", why: [String(e.message)] }));
+  if (heard.verdict !== "pass") hard.push(`spoken: ${heard.verdict} (${(heard.why ?? []).join("; ").slice(0, 120)})`);
+  let seen = { score: null, why: "" };
+  try {
+    seen = await look(sheet);
+  } catch (error) {
+    seen.why = String(error.message).slice(0, 120);
+  }
+  if (!Number.isFinite(seen.score)) hard.push(`picture judge: could not run (${seen.why ?? ""})`);
+  else if (seen.score < PASS_SCORE) hard.push(`picture score ${seen.score} under ${PASS_SCORE}`);
+  if (seen.person) hard.push("figures: the judge saw a person or a figure");
+  // the result belongs to exactly this file
+  return { pass: hard.length === 0, hard, still, heard: { verdict: heard.verdict, score: heard.score ?? null }, seen, sha256: crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") };
+}
+
+export async function placeJob(job, { stills = false } = {}) {
+  const props = readJson(path.join("props", `${job.id}.json`));
+  const voice = readJson(path.join("public", "voice", job.id, "manifest.json"));
+  check(props && voice?.lines?.length, `props and voice of ${job.id}`);
+  const { plan, coverAt } = PLANS[keyOf(props)];
+  for (const [k, v] of Object.entries(plan.DIRECTED)) if (!same(props.numbers[k], v)) throw new DataChanged(`the film was directed for another ${k}`);
+  for (const p of plan.SHOWN) check(props.data.pageText?.[p]?.length, `the text of page ${p}`);
+  const spoken = spokenLines(props.narration, voice);
+  const lines = plan.placed(spoken);
+  const seconds = Math.round(plan.secondsOf(lines) * FPS) / FPS;
+  const inputProps = { film: keyOf(props), seconds, data: { numbers: props.numbers, pageText: props.data.pageText, marks: Object.fromEntries(props.data.marks.map((x) => [x.id, x.page])), lines } };
+
+  const out = path.resolve("out");
+  fs.mkdirSync(path.join(out, "frames"), { recursive: true });
+  const serveUrl = await bundle({ entryPoint: path.resolve("src/index.ts"), publicDir: path.resolve("public"), outDir: path.resolve("bundle"), enableCaching: false });
+  const common = { serveUrl, inputProps, timeoutInMilliseconds: 180000, chromiumOptions: { gl: process.env.RENDER_GL || "swangle" }, logLevel: "warn" };
+  const composition = await selectComposition({ ...common, id: "place" });
+  const draw = (output, frameRange) => {
+    let last = -1;
+    return renderMedia({ ...common, composition, codec: "h264", crf: 16, x264Preset: "veryfast", pixelFormat: "yuv420p", imageFormat: "jpeg", jpegQuality: 94, muted: true, concurrency: 1, outputLocation: output, ...(frameRange ? { frameRange } : {}), onProgress: ({ progress }) => { const step = Math.floor(progress * 10); if (step > last) console.log(`${job.id}: ${step * 10}%`); last = Math.max(last, step); } });
+  };
+  if (stills) {
+    const marks = (process.env.AT ?? "0,2.9,5.2,8.8,11.4,15.6,20.5,26").split(",").map((s) => Math.min(composition.durationInFrames - 1, Math.round(Number(s) * FPS)));
+    for (const f of marks) {
+      const one = path.join(out, "frames", `${job.id}-${String(f).padStart(4, "0")}`);
+      await draw(`${one}.mp4`, [f, f]);
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-i", `${one}.mp4`, "-frames:v", "1", "-q:v", "3", `${one}.jpg`]);
+      fs.rmSync(`${one}.mp4`);
+    }
+    return null;
+  }
+  const mute = path.join(out, `${job.id}.mute.mp4`);
+  await draw(mute);
+
+  // the film's clock back to the voice's: a leaf lands when the picture shows it
+  const warp = plan.warp(lines);
+  const at = (t) => { let a = 0, b = seconds; for (let i = 0; i < 30; i++) { const c = (a + b) / 2; if (warp(c) < t) a = c; else b = c; } return a; };
+  const wav = path.join(out, `${job.id}.wav`);
+  const laid = mix({ lines: spoken.map((l, i) => ({ file: path.join("public", l.file), at: lines[i].at })), leaves: plan.LEAVES.map((t) => ({ at: at(t) })), hum: path.resolve("public", "place", "hum.mp3"), seconds, out: wav });
+  const file = path.join(out, `${job.id}.mp4`);
+  const encode = (tp) => execFileSync("ffmpeg", ["-y", "-v", "error", "-i", mute, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-maxrate", "5500k", "-bufsize", "11000k", "-pix_fmt", "yuv420p", "-profile:v", "high", "-af", levelFilter(wav, tp), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", "-movflags", "+faststart", file]);
+  encode(-1.5);
+  let loud = loudness(file);
+  if (!meets(loud)) {
+    encode(-2.5);
+    loud = loudness(file);
+  }
+  check(meets(loud), `the sound's level (${loud.lufs} LUFS, ${loud.tp} dBTP)`);
+  for (const f of [mute, wav]) fs.rmSync(f, { force: true });
+  execFileSync("ffmpeg", ["-y", "-v", "error", "-ss", String(Math.min(coverAt, lines[0].w.at(-1)[1])), "-i", file, "-frames:v", "1", "-q:v", "2", path.join(out, `${job.id}-cover.jpg`)]);
+  execFileSync("ffmpeg", ["-y", "-v", "error", "-i", path.join(out, `${job.id}-cover.jpg`), "-vf", "crop=1080:1350:0:236", "-q:v", "2", path.join(out, `${job.id}-grid.jpg`)]);
+
+  const gate = await placeGate({ file, seconds, script: props.narration.map((n) => n.say).join(" "), lang: props.lang, sheet: path.join(out, `${job.id}-sheet1fps.jpg`) });
+  fs.writeFileSync(path.join(out, `${job.id}.qa.json`), `${JSON.stringify(gate, null, 1)}\n`);
+  const manifest = {
+    ...manifestOf(props, voice, null, seconds),
+    checks: { audio: true, safeFrame: true },
+    qa: { style: "place", pass: gate.pass, hold: !gate.pass, score: gate.seen.score ?? null, tries: 1, reasons: gate.hard.slice(0, 6), fingerprint: { style: "place", film: keyOf(props) }, template: keyOf(props), shots: 7, longestStillS: gate.still.longest, spoken: gate.heard, sha256: gate.sha256 },
+  };
+  fs.writeFileSync(path.join(out, `${job.id}.manifest.json`), `${JSON.stringify(manifest, null, 1)}\n`);
+  console.log(`${job.id}: place film ${gate.pass ? "passed" : `HELD: ${gate.hard.join("; ")}`}, score ${gate.seen.score ?? "none"}, ${seconds.toFixed(2)} s, ${laid.leaves} leaves heard, ${loud.lufs} LUFS`);
+  return manifest;
+}

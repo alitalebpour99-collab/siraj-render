@@ -16,6 +16,7 @@ import { API, DataChanged, UA, check, checkTrust, jobArg, releaseOf, runMain, sa
 import { cardNumbers, countNumbers, juzOf, loadTanzil } from "./tanzil.mjs";
 import { IO, WAITING_FORMATS, waitingProps } from "./waiting.mjs";
 import { tafsirSentence } from "./books.mjs";
+import { SHOWN } from "../src/place/films/middle.plan.js";
 import { nightTheme } from "../src/night.ts";
 import { CARD_SCENES, COUNT_SCENES, planIds } from "../src/timelines.ts";
 
@@ -303,6 +304,11 @@ async function insightProps(job) {
   if (p.format === "mushaf-map" || p.format === "middle") {
     data.pageJuz = meta.pages.map((pg) => juzOf(meta, pg.sura, pg.aya));
     data.pagePlace = meta.pages.map((pg) => idx.surahs[pg.sura - 1].revelationPlace);
+  }
+  // the film of the middle opens the book itself: the verses of the pages it shows, exactly as served
+  if (p.format === "middle" && m) {
+    data.pageText = {};
+    for (const v of m.verses) if (SHOWN.includes(v.page)) (data.pageText[v.page] ??= []).push([v.s, v.a, v.text]);
   }
   if (p.format === "every-letter" && recite) {
     const a = recite.ayahs[0];

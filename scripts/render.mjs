@@ -26,6 +26,7 @@ import { enforce } from "./gate.mjs";
 import { check, jobArg, runMain } from "./lib.mjs";
 import { manifestOf } from "./manifest.mjs";
 import { chiraghJob, isChiragh } from "./chiragh/run.mjs";
+import { isPlace, placeJob } from "./place/run.mjs";
 
 /**
  * The set style of 2026-11-14 for this job, from the repository variables (worker.yml):
@@ -169,6 +170,8 @@ export async function renderJob(job, { stills = false, frames = process.env.FRAM
   const want = head.kind === "insight" || head.kind === "waiting" ? `${head.lang}-${head.format}` : head.kind === "verse" && head.night ? `${head.lang}-night-verse` : `${head.lang}-${head.kind}`;
   check(job.composition === want, `the job's composition ${job.composition} is ${want}`);
   // the seven templates of «چراغ»: concept, storyboard, render, QA gate (scripts/chiragh/run.mjs)
+  // an idea with a film of its own in the look Ali approved on 22 Dec 2026 (src/place/)
+  if (isPlace(head)) return placeJob(job, { stills });
   if (isChiragh(head)) return chiraghJob(job, { stills });
   const { props, voice, qari, inputProps, timeline, style } = inputsOf(job);
   const out = path.resolve("out");
