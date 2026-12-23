@@ -8,7 +8,8 @@ import path from "node:path";
 import test from "node:test";
 import * as middle from "../src/place/films/middle.plan.js";
 import { plateProblem } from "../src/place/kit.js";
-import { isPlace, placeGate, spokenLines } from "./place/run.mjs";
+import { coresFor } from "./cores.mjs";
+import { DRAW_MAX_MIN, drawMinutes, isPlace, placeGate, spokenLines } from "./place/run.mjs";
 
 const line = (id, seconds, n = 6) => ({ id, seconds, words: Array.from({ length: n }, (_, i) => ({ text: `w${i}`, start: (seconds * i) / n, end: (seconds * (i + 1)) / n })) });
 const voice = (k) => ["hook", "verses", "words", "letters", "end"].map((id, i) => line(id, [3.5, 6, 6, 5.5, 4.2][i] * k));
@@ -22,6 +23,32 @@ test("a slower or a quicker voice moves the picture with it: each line meets its
     for (let t = 0, last = -1; t < middle.secondsOf(L); t += 0.05) { const x = back(t); assert.ok(x > last); last = x; }
     for (let i = 1; i < L.length; i++) assert.ok(L[i].at - L[i - 1].w.at(-1)[2] >= 0.3, "a breath between two lines");
   }
+});
+
+test("the film runs into itself: leaves fly in the first picture and again on the last word, and are drawn twice only then", () => {
+  assert.equal(middle.passes(0), 2);
+  assert.equal(middle.passes(27.5), 2);
+  assert.equal(middle.passes(8), 1);
+  const [from, to] = middle.FLIGHTS.at(-1);
+  assert.ok(from < 27.1 && to > 27.6, "it begins before the last word ends and is still flying in the last picture");
+  assert.ok(middle.LEAVES.every((t) => t > 0 && t < 27.6), "no page is heard after the film");
+  // the cost: on the server one drawing is 5 s, and the film has to be done well inside the limit
+  let drawn = 0;
+  for (let f = 0; f < 27.6 * 30; f++) drawn += middle.passes(f / 30);
+  assert.ok((drawn * 5.1) / 60 < DRAW_MAX_MIN * 0.75, `${Math.round((drawn * 5.1) / 60)} minutes`);
+});
+
+test("22 December: a film that needs 220 minutes is stopped early, one that needs 95 is not", () => {
+  assert.equal(drawMinutes(60, 0.05), null, "too early to tell");
+  assert.ok(drawMinutes(33 * 60, 0.15) > DRAW_MAX_MIN);
+  assert.ok(drawMinutes(14 * 60, 0.15) < DRAW_MAX_MIN);
+});
+
+test("a render stays on as many cores as it may use, the least busy ones", () => {
+  assert.deepEqual(coresFor("250000 100000", [0.1, 0.9, 0.8, 0.2, 0.3, 0.7, 0.1, 0.1]), [1, 2, 5]);
+  assert.equal(coresFor("max 100000", [1, 1, 1, 1]), null);
+  assert.equal(coresFor("400000 100000", [1, 1, 1, 1]), null);
+  assert.equal(coresFor(undefined, [1, 1]), null);
 });
 
 test("only the film that was directed is drawn in this look, and only in its language", () => {

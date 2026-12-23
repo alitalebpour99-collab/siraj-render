@@ -33,7 +33,7 @@ export const PlaceFilm: React.FC<PlaceProps> = (props) => {
   }, []);
   useLayoutEffect(() => {
     if (!ready || !film || !at.current) return;
-    const c = film.frame(f, 2);
+    const c = film.frame(f);
     if (c.parentElement !== at.current) at.current.replaceChildren(c);
   }, [f, ready]);
   return <AbsoluteFill ref={at} style={{ backgroundColor: "#efe6d2" }} />;

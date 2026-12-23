@@ -32,5 +32,10 @@ export function warp(L) {
     return b[1] + (t - b[0]) * (t > b[0] ? 1 : (b[1] - a[1]) / (b[0] - a[0]));
   };
 }
+/** The flights of the leaves, on the film's clock. The first is under way in the first picture; the last begins on the
+ *  last word and takes the book back to where the first picture finds it, so the film runs into itself. */
+export const FLIGHTS = [[-0.75, 2.35], [3.75, 6.05], [10.15, 12.25], [26.15, 27.95]];
+/** How often a picture is drawn: twice (a soft blur) while leaves fly, once else. On the server each drawing costs 5 s. */
+export const passes = (t) => (FLIGHTS.some(([a, b]) => t > a && t < b) ? 2 : 1);
 /** When a leaf lands, in seconds of the film's clock: [time, how loud]. The page sound is laid there. */
-export const LEAVES = [[-0.75, 2.35], [3.75, 6.05], [10.15, 12.25]].flatMap(([a, b]) => Array.from({ length: 11 }, (_, i) => a + (i * (b - a - 0.95)) / 10 + 0.5).filter((t) => t > 0.05));
+export const LEAVES = FLIGHTS.flatMap(([a, b]) => Array.from({ length: 11 }, (_, i) => a + (i * (b - a - 0.95)) / 10 + 0.5).filter((t) => t > 0.05 && t < DRAWN.end[1] + TAIL - 0.1));

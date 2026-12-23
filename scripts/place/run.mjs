@@ -10,7 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, selectComposition } from "@remotion/renderer";
+import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/renderer";
 import * as middle from "../../src/place/films/middle.plan.js";
 import { contactSheet, grayFrames, stillness } from "../chiragh/qa.mjs";
 import { gemini, jsonIn, textOf } from "../chiragh/vertex.mjs";
@@ -19,6 +19,11 @@ import { DataChanged, check, same } from "../lib.mjs";
 import { manifestOf } from "../manifest.mjs";
 import { checkSpoken } from "./listener-client.mjs";
 import { mix } from "./sound.mjs";
+
+/** The server's hard limit for a job is 180 minutes; sound, checks and uploads need the rest. */
+export const DRAW_MAX_MIN = 150;
+/** Minutes the whole drawing will take, told from the pictures drawn so far; null while it is too early to tell. */
+export const drawMinutes = (seconds, progress) => (progress < 0.12 ? null : seconds / 60 / progress);
 
 export const PASS_SCORE = 8.5;
 const STILL_MAX = 2.5;
@@ -89,9 +94,21 @@ export async function placeJob(job, { stills = false } = {}) {
   const serveUrl = await bundle({ entryPoint: path.resolve("src/index.ts"), publicDir: path.resolve("public"), outDir: path.resolve("bundle"), enableCaching: false });
   const common = { serveUrl, inputProps, timeoutInMilliseconds: 180000, chromiumOptions: { gl: process.env.RENDER_GL || "swangle" }, logLevel: "warn" };
   const composition = await selectComposition({ ...common, id: "place" });
-  const draw = (output, frameRange) => {
-    let last = -1;
-    return renderMedia({ ...common, composition, codec: "h264", crf: 16, x264Preset: "veryfast", pixelFormat: "yuv420p", imageFormat: "jpeg", jpegQuality: 94, muted: true, concurrency: 1, outputLocation: output, ...(frameRange ? { frameRange } : {}), onProgress: ({ progress }) => { const step = Math.floor(progress * 10); if (step > last) console.log(`${job.id}: ${step * 10}%`); last = Math.max(last, step); } });
+  const draw = async (output, frameRange) => {
+    let last = -1, slow = null;
+    const began = Date.now(), { cancelSignal, cancel } = makeCancelSignal();
+    const onProgress = ({ progress }) => {
+      const step = Math.floor(progress * 10), min = frameRange ? null : drawMinutes((Date.now() - began) / 1000, progress);
+      if (step > last) console.log(`${job.id}: ${step * 10}%${min ? `, ${Math.round(min)} min in all` : ""}`);
+      last = Math.max(last, step);
+      // hours of drawing that nobody would receive: stop now, not at the limit
+      if (min > DRAW_MAX_MIN && !slow) { slow = min; cancel(); }
+    };
+    try {
+      return await renderMedia({ ...common, composition, codec: "h264", crf: 16, x264Preset: "veryfast", pixelFormat: "yuv420p", imageFormat: "jpeg", jpegQuality: 94, muted: true, concurrency: 1, outputLocation: output, cancelSignal, ...(frameRange ? { frameRange } : {}), onProgress });
+    } catch (e) {
+      throw slow ? new Error(`drawing would take ${Math.round(slow)} minutes, the limit is ${DRAW_MAX_MIN}`) : e;
+    }
   };
   if (stills) {
     const marks = (process.env.AT ?? "0,2.9,5.2,8.8,11.4,15.6,20.5,26").split(",").map((s) => Math.min(composition.durationInFrames - 1, Math.round(Number(s) * FPS)));
