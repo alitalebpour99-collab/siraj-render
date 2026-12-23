@@ -35,7 +35,7 @@ export function warp(L) {
 /** When a line's counter lands, on the film's clock: as its number begins to be said, so eye and ear agree. */
 export function landAt(L, id) {
   const l = L.find((x) => x.id === id);
-  return warp(L)((l.w.find((w) => /\d/.test(w[0])) ?? l.w.at(-1))[1]) + 0.2;
+  return warp(L)((l.w.find((w) => /^\d/.test(w[0])) ?? l.w.at(-1))[1]) + 0.2;
 }
 /** The flights of the leaves, on the film's clock. The first is under way in the first picture, the second begins while
  *  the question still stands (no empty picture, 23 Dec); the last begins on the last words, so the film runs into itself. */
