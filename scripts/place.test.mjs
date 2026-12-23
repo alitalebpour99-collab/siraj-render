@@ -9,7 +9,7 @@ import test from "node:test";
 import * as middle from "../src/place/films/middle.plan.js";
 import { plateProblem } from "../src/place/kit.js";
 import { coresFor } from "./cores.mjs";
-import { DRAW_MAX_MIN, drawMinutes, isPlace, placeGate, spokenLines, twoLooks } from "./place/run.mjs";
+import { hasArabic, DRAW_MAX_MIN, drawMinutes, isPlace, placeGate, spokenLines, twoLooks } from "./place/run.mjs";
 
 const line = (id, seconds, n = 6) => ({ id, seconds, words: Array.from({ length: n }, (_, i) => ({ text: `w${i}`, start: (seconds * i) / n, end: (seconds * (i + 1)) / n })) });
 const voice = (k) => ["hook", "verses", "words", "letters", "end"].map((id, i) => line(id, [3.5, 6, 6, 5.5, 4.2][i] * k));
@@ -77,7 +77,7 @@ test("a voice without a time for every word is refused, not guessed", () => {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "place-"));
 const clip = (name, src) => { const f = path.join(dir, name); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", src, "-t", "4", "-pix_fmt", "yuv420p", f]); return f; };
 const good = { hear: async () => ({ verdict: "pass", score: 0.97 }), look: async () => ({ score: 8.8, person: false }) };
-const gate = (file, over = {}) => placeGate({ file, seconds: 4, script: "a", lang: "en", sheet: path.join(dir, "s.jpg"), ...good, ...over });
+const gate = (file, over = {}) => placeGate({ file, seconds: 4, script: "a", lang: "en", arabic: false, sheet: path.join(dir, "s.jpg"), ...good, ...over });
 
 test("the gate: passes a moving film; holds it when a check fails, crashes or did not run", async () => {
   const moving = clip("m.mp4", "testsrc2=s=270x480:r=30");
@@ -95,4 +95,18 @@ test("when the first judge refuses, the second gives both looks; half an answer 
   assert.equal((await twoLooks([["a", says(9, new Error("403"))], ["b", says(8, 8.8)]])).score, 8, "looks of two judges are not mixed");
   await assert.rejects(twoLooks([["a", says(new Error("403"))], ["b", null]]), /no picture judge/);
   for (const bad of [null, "9", 11, NaN]) await assert.rejects(twoLooks([["a", says(9, bad)]]), /no picture judge/);
+});
+
+test("the listener is told every time whether there is Arabic; a recitation always waits for a person", async () => {
+  const moving = path.join(dir, "m.mp4"), asked = [];
+  const by_hand = { verdict: "could_not_run", final: true, by_hand: [{ text: "" }], narration: { verdict: "pass" } };
+  const held = await gate(moving, { arabic: true, narration: "n.wav", hear: async (q) => { asked.push(q); return by_hand; } });
+  assert.equal(held.pass, false);
+  assert.equal(held.heard.next, "hold");
+  assert.match(held.hard.join(" "), /خودتان گوش کنید/);
+  assert.deepEqual([asked[0].arabic, asked[0].narration], [true, "n.wav"]);
+  await assert.rejects(gate(moving, { arabic: undefined }), /true or false/);
+  const wrong = await gate(moving, { hear: async () => ({ verdict: "fail", problems: [{ second: 3, expected: "cave", heard: "gave" }] }) });
+  assert.match(wrong.hard.join(" "), /cave.*gave/);
+  assert.deepEqual([hasArabic({}, "the word وليتلطف", "en"), hasArabic({}, "plain", "en"), hasArabic({ RECITES: true }, "x", "fa"), hasArabic({}, "سلام", "fa")], [true, false, true, false]);
 });

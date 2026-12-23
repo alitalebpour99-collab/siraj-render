@@ -17,7 +17,7 @@ import { gemini, jsonIn, textOf } from "../chiragh/vertex.mjs";
 import { levelFilter, loudness, meets } from "../finish.mjs";
 import { DataChanged, check, same } from "../lib.mjs";
 import { manifestOf } from "../manifest.mjs";
-import { checkSpoken } from "./listener-client.mjs";
+import { checkSpoken, nextStep, panelList } from "./listener-client.mjs";
 import { mix } from "./sound.mjs";
 
 /** The server's hard limit for a job is 180 minutes; sound, checks and uploads need the rest. */
@@ -80,13 +80,19 @@ async function judge(sheet) {
   ]);
 }
 
-export async function placeGate({ file, seconds, script, lang, sheet, hear = checkSpoken, look = judge }) {
+/** Whether a film has Arabic in its sound: its plan says it recites (RECITES), or an English or German script holds Arabic letters. */
+export const hasArabic = (plan, script, lang) => plan?.RECITES === true || (lang !== "fa" && /[\u0600-\u06ff]/.test(script));
+
+/** `arabic` must be said, true or false; with a recitation, `narration` is the narrator's sound alone, and a person listens in any case. */
+export async function placeGate({ file, seconds, script, lang, arabic, narration, sheet, hear = checkSpoken, look = judge }) {
   const hard = [];
+  if (typeof arabic !== "boolean") throw new Error("placeGate: arabic is true or false, said every time");
   const still = stillness(grayFrames(file, 10, 270, 480), 10);
   if (still.longest > STILL_MAX) hard.push(`تصویر ${still.longest} ثانیه بی‌حرکت مانده (ثانیهٔ ${still.at})`);
   contactSheet(file, seconds, sheet);
-  const heard = await hear({ project: "siraj", lang, script, media: file, waitMinutes: 40 }).catch((e) => ({ verdict: "could_not_run", why: [String(e.message)] }));
-  if (heard.verdict !== "pass") hard.push(heard.verdict === "fail" ? "صدای گوینده با متن یکی نیست" : "شنیدن صدا اجرا نشد");
+  const heard = await hear({ project: "siraj", lang, script, media: file, arabic, narration, waitMinutes: 40 }).catch((e) => ({ verdict: "could_not_run", why: [String(e.message)] }));
+  const places = heard.verdict === "pass" ? [] : panelList(heard).slice(0, 5).map((x) => x.line);
+  if (heard.verdict !== "pass") hard.push(heard.verdict === "fail" ? `صدای گوینده با متن یکی نیست${places.length ? `: ${places.join("؛ ")}` : ""}` : arabic ? places.join("؛ ") : "شنیدن صدا اجرا نشد");
   let seen = { score: null, why: "" };
   try {
     seen = await look(sheet);
@@ -97,7 +103,7 @@ export async function placeGate({ file, seconds, script, lang, sheet, hear = che
   else if (seen.score < PASS_SCORE) hard.push(`نمرهٔ تصویر ${seen.score} است`);
   if (seen.person) hard.push("داور در تصویر آدم یا پیکره دید");
   // the result belongs to exactly this file
-  return { pass: hard.length === 0, hard, still, heard: { verdict: heard.verdict, score: heard.score ?? null, why: heard.why ?? [] }, seen, sha256: crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") };
+  return { pass: hard.length === 0, hard, still, heard: { verdict: heard.verdict, score: heard.score ?? null, why: heard.why ?? [], next: nextStep(heard).do, places }, seen, sha256: crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") };
 }
 
 export async function placeJob(job, { stills = false } = {}) {
@@ -164,7 +170,8 @@ export async function placeJob(job, { stills = false } = {}) {
   execFileSync("ffmpeg", ["-y", "-v", "error", "-ss", String(Math.min(coverAt, lines[0].w.at(-1)[1])), "-i", file, "-frames:v", "1", "-q:v", "2", path.join(out, `${job.id}-cover.jpg`)]);
   execFileSync("ffmpeg", ["-y", "-v", "error", "-i", path.join(out, `${job.id}-cover.jpg`), "-vf", "crop=1080:1350:0:236", "-q:v", "2", path.join(out, `${job.id}-grid.jpg`)]);
 
-  const gate = await placeGate({ file, seconds, script: props.narration.map((n) => n.say).join(" "), lang: props.lang, sheet: path.join(out, `${job.id}-sheet1fps.jpg`) });
+  const script = props.narration.map((n) => n.say).join(" ");
+  const gate = await placeGate({ file, seconds, script, lang: props.lang, arabic: hasArabic(plan, script, props.lang), narration: laid.narrator, sheet: path.join(out, `${job.id}-sheet1fps.jpg`) });
   fs.writeFileSync(path.join(out, `${job.id}.qa.json`), `${JSON.stringify(gate, null, 1)}\n`);
   const manifest = {
     ...manifestOf(props, voice, null, seconds),
