@@ -108,6 +108,12 @@ const FA_ORDER_END = `این ترتیب از ${FA_SOURCE.data} است.`;
 
 /* ---------- The catalogue ---------- */
 
+/** Two verses of one surah said once: «verse 186 and verse 187 of Surah 26»; null when they are not. */
+const oneSurah = (refs) => {
+  const [a, b] = refs.map((r) => r.split(":"));
+  return a && b && a[0] === b[0] ? `verse ${a[1]} and verse ${b[1]} of Surah ${a[0]}` : null;
+};
+
 /**
  * Each format: its scenes (the ids of the narration each scene carries, in order; `recite` is the
  * qari's scene), its episodes, and for an episode the facts (numbers for `expect`, data for the
@@ -361,11 +367,11 @@ export const INSIGHTS = {
                 line("end", "شمرده از متن تنزیل؛ قاعده‌ها روی صفحه است.", `همه از ${FA_SOURCE.text} شمرده شده‌اند. قاعده‌ها روی تصویر است.`),
               ]
             : [
-                line("hook", "Where is the middle of the Quran? It depends what you count."),
-                line("verses", `By verses, between ${v.map((r) => refShow(lang, r)).join(" and ")}.`, `By verses, between ${v.map((r) => refSay(lang, r)).join(" and ")}.`),
-                line("words", `By words, at ${refShow(lang, n.byWord)}: word ${N(lang, n.wordAt)} of ${N(lang, n.words)}.`, `By words, at ${refSay(lang, n.byWord)}: word ${N(lang, n.wordAt)} of ${N(lang, n.words)}.`),
-                line("letters", `By letters, at ${refShow(lang, n.byLetter)}. Each answer has its own rule.`, `By letters, at ${refSay(lang, n.byLetter)}. Each answer has its own rule.`),
-                line("end", "Counted from the Tanzil text; the rules are on screen.", "Counted from the Tanzil Quran text, with the rules on screen."),
+                line("hook", "The Quran has three middles. Which one? It depends what you count."),
+                line("verses", `By verses, between ${v.map((r) => refShow(lang, r)).join(" and ")}.`, `By verses, it lies between ${oneSurah(v) ?? v.map((r) => refSay(lang, r)).join(" and ")}.`),
+                line("words", `By words, at ${refShow(lang, n.byWord)}: word ${N(lang, n.wordAt)} of ${N(lang, n.words)}.`, `By words, it is this one: word ${N(lang, n.wordAt)} of ${N(lang, n.words)}.`),
+                line("letters", `By letters, at ${refShow(lang, n.byLetter)}: letter ${N(lang, n.letterAt)}. Each count has its own rule.`, `By letters, it is this one: letter ${N(lang, n.letterAt)}. Each count has its own rule.`),
+                line("end", "Counted from the Tanzil text.", "Counted from the Tanzil text."),
               ];
         },
       },
