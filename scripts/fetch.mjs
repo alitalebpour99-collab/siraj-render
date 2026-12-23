@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { splitLeadingBasmala } from "../src/basmala.ts";
 import { INSIGHTS, episodeOf, insightIds, scenesFor } from "./episodes.mjs";
-import { ALPHABET, OPENING_LETTER_SURAHS, endingFacts, firstLetterWords, formWords, model, wordsOf } from "./insights.mjs";
+import { ALPHABET, OPENING_LETTER_SURAHS, endingFacts, firstLetterWords, formWords, middleFacts, model, wordsOf } from "./insights.mjs";
 import { API, DataChanged, UA, check, checkTrust, jobArg, releaseOf, runMain, same, sha256, siraj, sleep } from "./lib.mjs";
 import { cardNumbers, countNumbers, juzOf, loadTanzil } from "./tanzil.mjs";
 import { IO, WAITING_FORMATS, waitingProps } from "./waiting.mjs";
@@ -309,6 +309,9 @@ async function insightProps(job) {
   if (p.format === "middle" && m) {
     data.pageText = {};
     for (const v of m.verses) if (SHOWN.includes(v.page)) (data.pageText[v.page] ??= []).push([v.s, v.a, v.text]);
+    // which word and which letter of its verse is the middle one: the film goes in to exactly that one
+    const f = middleFacts(m);
+    data.inVerse = { word: f.byWord.inVerse, letter: f.byLetter.inVerse };
   }
   if (p.format === "every-letter" && recite) {
     const a = recite.ayahs[0];

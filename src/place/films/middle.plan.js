@@ -1,7 +1,7 @@
 // What of «middle» is needed without a picture: the pages it opens, the places it was drawn for, and its clock.
 export const PAGES = 604;
 /** The film is drawn on this clock (seconds): where each line of the voice began and ended when it was directed. */
-const DRAWN = { hook: [0.25, 3.733], verses: [4.15, 10.094], words: [10.55, 16.494], letters: [16.95, 22.43], end: [22.9, 27.1] };
+const DRAWN = { hook: [0.25, 3.95], verses: [4.35, 8.2], words: [8.65, 13.3], letters: [13.75, 20.8], end: [21.25, 23.2] };
 const GAP = 0.44;
 export const TAIL = 0.5;
 /** The places the camera and the leaves were directed for: a job with others must be directed anew. */
@@ -32,9 +32,14 @@ export function warp(L) {
     return b[1] + (t - b[0]) * (t > b[0] ? 1 : (b[1] - a[1]) / (b[0] - a[0]));
   };
 }
-/** The flights of the leaves, on the film's clock. The first is under way in the first picture; the last begins on the
- *  last word and takes the book back to where the first picture finds it, so the film runs into itself. */
-export const FLIGHTS = [[-0.75, 2.35], [3.75, 6.05], [10.15, 12.25], [26.15, 27.95]];
+/** When a line's counter lands, on the film's clock: as its number begins to be said, so eye and ear agree. */
+export function landAt(L, id) {
+  const l = L.find((x) => x.id === id);
+  return warp(L)((l.w.find((w) => /^\d/.test(w[0])) ?? l.w.at(-1))[1]) + 0.2;
+}
+/** The flights of the leaves, on the film's clock. The first is under way in the first picture, the second begins while
+ *  the question still stands (no empty picture, 23 Dec); the last begins on the last words, so the film runs into itself. */
+export const FLIGHTS = [[-0.75, 2.0], [2.75, 4.95], [8.35, 10.2], [21.95, 23.75]];
 /** How often a picture is drawn: twice (a soft blur) while leaves fly, once else. On the server each drawing costs 5 s. */
 export const passes = (t) => (FLIGHTS.some(([a, b]) => t > a && t < b) ? 2 : 1);
 /** When a leaf lands, in seconds of the film's clock: [time, how loud]. The page sound is laid there. */

@@ -1,7 +1,8 @@
 // One film of the place look, end to end, after fetch and voice:
 //   1. the numbers of the job are the ones the film was directed for, else it is not drawn;
 //   2. the voice's lines are laid out with their word times, the picture follows them;
-//   3. drawn frame by frame (Remotion, src/place/), the sound laid under it (sound.mjs), levelled to −14 LUFS;
+//   3. the sound is laid (sound.mjs), levelled to −14 LUFS and heard by the listener BEFORE anything is drawn: a voice
+//      that is not understood must not cost 80 minutes of drawing; then drawn frame by frame (Remotion, src/place/);
 //   4. the gate, on the finished file: nothing still for more than 2.5 s, Whisper hears the script, the picture judge gives
 //      8.5 or more, no figure. A check that could not run counts as failed. A film that did not pass is HELD, with its
 //      reasons; and every Siraj film waits for Ali's tap in any case (the service's approval mode).
@@ -106,6 +107,26 @@ export async function placeGate({ file, seconds, script, lang, arabic, narration
   return { pass: hard.length === 0, hard, still, heard: { verdict: heard.verdict, score: heard.score ?? null, why: heard.why ?? [], next: nextStep(heard).do, places }, seen, sha256: crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") };
 }
 
+/** How the sound is laid, from full to quiet: the same voice, with less under it when the listener does not understand it. */
+export const MIXES = [{ humDb: -20, paperDb: -13 }, { humDb: -26, paperDb: -18 }, { humDb: -34, paperDb: -24 }];
+/**
+ * The finished sound is heard before a picture is drawn. `lay(mix)` writes it and returns the file. Passed: draw. Wrong
+ * words in all three mixes: the film is not drawn (the voice line itself must be made again). A listener that did not
+ * answer says nothing about the voice: draw, the gate asks again on the finished file and holds the film if it must.
+ */
+export async function soundFirst({ lay, script, lang, arabic, hear = checkSpoken }) {
+  if (arabic) return { ...lay(MIXES[0]), tries: 0 };
+  const said = [];
+  for (const [i, m] of MIXES.entries()) {
+    const laid = lay(m);
+    const heard = await hear({ project: "siraj", lang, script, media: laid.file, arabic, waitMinutes: 40 }).catch((e) => ({ verdict: "could_not_run", why: [String(e.message)] }));
+    console.log(`place sound ${i + 1}: ${heard.verdict}`);
+    if (heard.verdict !== "fail") return { ...laid, tries: i + 1 };
+    said.push(panelList(heard).slice(0, 2).map((x) => x.line).join("; "));
+  }
+  throw new Error(`the voice was not understood in ${MIXES.length} mixes, nothing was drawn: ${said.at(-1)}`);
+}
+
 export async function placeJob(job, { stills = false } = {}) {
   const props = readJson(path.join("props", `${job.id}.json`));
   const voice = readJson(path.join("public", "voice", job.id, "manifest.json"));
@@ -116,7 +137,7 @@ export async function placeJob(job, { stills = false } = {}) {
   const spoken = spokenLines(props.narration, voice);
   const lines = plan.placed(spoken);
   const seconds = Math.round(plan.secondsOf(lines) * FPS) / FPS;
-  const inputProps = { film: keyOf(props), seconds, data: { numbers: props.numbers, pageText: props.data.pageText, marks: Object.fromEntries(props.data.marks.map((x) => [x.id, x.page])), lines } };
+  const inputProps = { film: keyOf(props), seconds, data: { numbers: props.numbers, inVerse: props.data.inVerse, pageText: props.data.pageText, marks: Object.fromEntries(props.data.marks.map((x) => [x.id, x.page])), lines } };
 
   const out = path.resolve("out");
   fs.mkdirSync(path.join(out, "frames"), { recursive: true });
@@ -140,7 +161,7 @@ export async function placeJob(job, { stills = false } = {}) {
     }
   };
   if (stills) {
-    const marks = (process.env.AT ?? "0,2.9,5.2,8.8,11.4,15.6,20.5,26").split(",").map((s) => Math.min(composition.durationInFrames - 1, Math.round(Number(s) * FPS)));
+    const marks = (process.env.AT ?? "0,2.9,5.9,7.6,12.2,16.8,20.2,23").split(",").map((s) => Math.min(composition.durationInFrames - 1, Math.round(Number(s) * FPS)));
     for (const f of marks) {
       const one = path.join(out, "frames", `${job.id}-${String(f).padStart(4, "0")}`);
       await draw(`${one}.mp4`, [f, f]);
@@ -149,28 +170,34 @@ export async function placeJob(job, { stills = false } = {}) {
     }
     return null;
   }
-  const mute = path.join(out, `${job.id}.mute.mp4`);
-  await draw(mute);
-
   // the film's clock back to the voice's: a leaf lands when the picture shows it
   const warp = plan.warp(lines);
   const at = (t) => { let a = 0, b = seconds; for (let i = 0; i < 30; i++) { const c = (a + b) / 2; if (warp(c) < t) a = c; else b = c; } return a; };
-  const wav = path.join(out, `${job.id}.wav`);
-  const laid = mix({ lines: spoken.map((l, i) => ({ file: path.join("public", l.file), at: lines[i].at })), leaves: plan.LEAVES.map((t) => ({ at: at(t) })), hum: path.resolve("public", "place", "hum.mp3"), seconds, out: wav });
+  const wav = path.join(out, `${job.id}.wav`), tone = path.join(out, `${job.id}.m4a`), script = props.narration.map((n) => n.say).join(" ");
+  let loud;
+  const lay = (m) => {
+    const laid = mix({ lines: spoken.map((l, i) => ({ file: path.join("public", l.file), at: lines[i].at })), leaves: plan.LEAVES.map((t) => ({ at: at(t) })), hum: path.resolve("public", "place", "hum.mp3"), seconds, out: wav, ...m });
+    for (const tp of [-1.5, -2.5]) {
+      execFileSync("ffmpeg", ["-y", "-v", "error", "-i", wav, "-af", levelFilter(wav, tp), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", tone]);
+      loud = loudness(tone);
+      if (meets(loud)) break;
+    }
+    check(meets(loud), `the sound's level (${loud.lufs} LUFS, ${loud.tp} dBTP)`);
+    return { ...laid, file: tone };
+  };
+  const laid = await soundFirst({ lay, script, lang: props.lang, arabic: hasArabic(plan, script, props.lang) });
+
+  const mute = path.join(out, `${job.id}.mute.mp4`);
+  await draw(mute);
   const file = path.join(out, `${job.id}.mp4`);
-  const encode = (tp) => execFileSync("ffmpeg", ["-y", "-v", "error", "-i", mute, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-maxrate", "5500k", "-bufsize", "11000k", "-pix_fmt", "yuv420p", "-profile:v", "high", "-af", levelFilter(wav, tp), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", "-movflags", "+faststart", file]);
-  encode(-1.5);
-  let loud = loudness(file);
-  if (!meets(loud)) {
-    encode(-2.5);
-    loud = loudness(file);
-  }
+  // the very sound that was heard goes into the film, not a second encoding of it
+  execFileSync("ffmpeg", ["-y", "-v", "error", "-i", mute, "-i", tone, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-maxrate", "5500k", "-bufsize", "11000k", "-pix_fmt", "yuv420p", "-profile:v", "high", "-c:a", "copy", "-shortest", "-movflags", "+faststart", file]);
+  loud = loudness(file);
   check(meets(loud), `the sound's level (${loud.lufs} LUFS, ${loud.tp} dBTP)`);
-  for (const f of [mute, wav]) fs.rmSync(f, { force: true });
+  for (const f of [mute, wav, tone]) fs.rmSync(f, { force: true });
   execFileSync("ffmpeg", ["-y", "-v", "error", "-ss", String(Math.min(coverAt, lines[0].w.at(-1)[1])), "-i", file, "-frames:v", "1", "-q:v", "2", path.join(out, `${job.id}-cover.jpg`)]);
   execFileSync("ffmpeg", ["-y", "-v", "error", "-i", path.join(out, `${job.id}-cover.jpg`), "-vf", "crop=1080:1350:0:236", "-q:v", "2", path.join(out, `${job.id}-grid.jpg`)]);
 
-  const script = props.narration.map((n) => n.say).join(" ");
   const gate = await placeGate({ file, seconds, script, lang: props.lang, arabic: hasArabic(plan, script, props.lang), narration: laid.narrator, sheet: path.join(out, `${job.id}-sheet1fps.jpg`) });
   fs.writeFileSync(path.join(out, `${job.id}.qa.json`), `${JSON.stringify(gate, null, 1)}\n`);
   const manifest = {
@@ -178,7 +205,7 @@ export async function placeJob(job, { stills = false } = {}) {
     // the level was measured above (placeJob stops otherwise); every plate of every frame was checked while it was
     // drawn (src/place/kit.js: a plate outside the safe part, or on another plate, stops the render)
     checks: { audio: true, safeFrame: true },
-    qa: { style: "place", pass: gate.pass, hold: !gate.pass, score: gate.seen.score ?? null, tries: 1, reasons: gate.hard.slice(0, 6), fingerprint: { style: "place", film: keyOf(props) }, template: keyOf(props), shots: 7, longestStillS: gate.still.longest, spoken: gate.heard, sha256: gate.sha256 },
+    qa: { style: "place", pass: gate.pass, hold: !gate.pass, score: gate.seen.score ?? null, tries: 1, reasons: gate.hard.slice(0, 6), fingerprint: { style: "place", film: keyOf(props) }, template: keyOf(props), shots: 9, longestStillS: gate.still.longest, judge: { by: gate.seen.by ?? null, looks: gate.seen.looks ?? [], issues: (gate.seen.issues ?? []).map((x) => String(x).slice(0, 160)) }, spoken: gate.heard, sha256: gate.sha256 },
   };
   fs.writeFileSync(path.join(out, `${job.id}.manifest.json`), `${JSON.stringify(manifest, null, 1)}\n`);
   console.log(`${job.id}: place film ${gate.pass ? "passed" : `HELD: ${gate.hard.join("; ")}`}, score ${gate.seen.score ?? "none"}, ${seconds.toFixed(2)} s, ${laid.leaves} leaves heard, ${loud.lufs} LUFS`);

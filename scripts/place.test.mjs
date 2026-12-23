@@ -9,33 +9,59 @@ import test from "node:test";
 import * as middle from "../src/place/films/middle.plan.js";
 import { plateProblem } from "../src/place/kit.js";
 import { coresFor } from "./cores.mjs";
-import { hasArabic, DRAW_MAX_MIN, drawMinutes, isPlace, placeGate, spokenLines, twoLooks } from "./place/run.mjs";
+import { hasArabic, DRAW_MAX_MIN, drawMinutes, isPlace, placeGate, soundFirst, spokenLines, twoLooks } from "./place/run.mjs";
 
 const line = (id, seconds, n = 6) => ({ id, seconds, words: Array.from({ length: n }, (_, i) => ({ text: `w${i}`, start: (seconds * i) / n, end: (seconds * (i + 1)) / n })) });
-const voice = (k) => ["hook", "verses", "words", "letters", "end"].map((id, i) => line(id, [3.5, 6, 6, 5.5, 4.2][i] * k));
+const voice = (k) => ["hook", "verses", "words", "letters", "end"].map((id, i) => line(id, [3.7, 3.9, 4.6, 7, 2][i] * k));
 
 test("a slower or a quicker voice moves the picture with it: each line meets its own scene", () => {
   for (const k of [0.8, 1, 1.3]) {
     const L = middle.placed(voice(k));
     const back = middle.warp(L);
-    const starts = [0.25, 4.15, 10.55, 16.95, 22.9];
+    const starts = [0.25, 4.35, 8.65, 13.75, 21.25];
     L.forEach((l, i) => assert.ok(Math.abs(back(l.at) - starts[i]) < 1e-6, `${l.id} at ${k}`));
     for (let t = 0, last = -1; t < middle.secondsOf(L); t += 0.05) { const x = back(t); assert.ok(x > last); last = x; }
     for (let i = 1; i < L.length; i++) assert.ok(L[i].at - L[i - 1].w.at(-1)[2] >= 0.3, "a breath between two lines");
   }
 });
 
+test("a counter lands as its number is said, for a quick and a slow voice", () => {
+  for (const k of [0.8, 1, 1.3]) {
+    const v = voice(k);
+    v[2].words[4].text = "38,900";
+    v[2].words[5].text = "77,800.";
+    const L = middle.placed(v), at = middle.warp(L)(L[2].w[4][1]);
+    assert.ok(Math.abs(middle.landAt(L, "words") - at - 0.2) < 1e-6);
+    assert.ok(middle.landAt(L, "words") < middle.warp(L)(L[2].w[5][1]) + 0.2, "before the second number");
+  }
+});
+
 test("the film runs into itself: leaves fly in the first picture and again on the last word, and are drawn twice only then", () => {
   assert.equal(middle.passes(0), 2);
-  assert.equal(middle.passes(27.5), 2);
-  assert.equal(middle.passes(8), 1);
+  const end = 23.2 + middle.TAIL;
+  assert.equal(middle.passes(end - 0.1), 2);
+  assert.equal(middle.passes(7), 1);
   const [from, to] = middle.FLIGHTS.at(-1);
-  assert.ok(from < 27.1 && to > 27.6, "it begins before the last word ends and is still flying in the last picture");
-  assert.ok(middle.LEAVES.every((t) => t > 0 && t < 27.6), "no page is heard after the film");
-  // the cost: on the server one drawing is 5 s, and the film has to be done well inside the limit
+  assert.ok(from < 23.2 && to > end, "it begins before the last word ends and is still flying in the last picture");
+  assert.ok(middle.FLIGHTS[1][0] < 3.95, "the pages turn again while the question still stands: no empty picture");
+  assert.ok(middle.LEAVES.every((t) => t > 0 && t < end), "no page is heard after the film");
+  // the cost: on the server one drawing is 5.6 s (measured, 23 Dec), and the film has to be done well inside the limit
   let drawn = 0;
-  for (let f = 0; f < 27.6 * 30; f++) drawn += middle.passes(f / 30);
-  assert.ok((drawn * 5.1) / 60 < DRAW_MAX_MIN * 0.75, `${Math.round((drawn * 5.1) / 60)} minutes`);
+  for (let f = 0; f < end * 30; f++) drawn += middle.passes(f / 30);
+  assert.ok((drawn * 5.6) / 60 < DRAW_MAX_MIN * 0.75, `${Math.round((drawn * 5.6) / 60)} minutes`);
+});
+
+test("23 December: the sound is heard before anything is drawn, and a voice nobody understands costs no drawing", async () => {
+  const laid = [], lay = (m) => { laid.push(m); return { file: `mix${laid.length}`, leaves: 1 }; };
+  const says = (...v) => { let i = 0; return async (q) => { assert.equal(q.media, `mix${i + 1}`); return { verdict: v[i++], problems: [{ second: 15, expected: "77,800", heard: "800" }] }; }; };
+  const ask = (hear, over = {}) => { laid.length = 0; return soundFirst({ lay, script: "x", lang: "en", arabic: false, hear, ...over }); };
+  assert.equal((await ask(says("pass"))).file, "mix1");
+  assert.equal((await ask(says("fail", "pass"))).file, "mix2", "the mix that was understood goes into the film");
+  assert.ok(laid[1].humDb < laid[0].humDb && laid[1].paperDb < laid[0].paperDb, "each next mix is quieter under the voice");
+  await assert.rejects(ask(says("fail", "fail", "fail")), /nothing was drawn.*77,800/);
+  assert.equal(laid.length, 3, "three tries, not more");
+  assert.equal((await ask(says("could_not_run"))).tries, 1, "no answer is no verdict: the gate on the finished film decides");
+  assert.equal((await ask(async () => assert.fail("not asked"), { arabic: true })).tries, 0, "with a recitation a person listens");
 });
 
 test("22 December: a film that needs 220 minutes is stopped early, one that needs 95 is not", () => {

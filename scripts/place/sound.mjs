@@ -34,7 +34,7 @@ export function leaf(seed) {
 }
 
 /** lines: [{ file, at }], leaves: [{ at, gain }] (seconds). Returns what it laid down, for the log. */
-export function mix({ lines, leaves, hum, seconds, out }) {
+export function mix({ lines, leaves, hum, seconds, out, humDb = -20, paperDb = -13 }) {
   const n = Math.round(seconds * RATE);
   const voice = new Float32Array(n);
   let spoken = 0, energy = 0;
@@ -47,7 +47,7 @@ export function mix({ lines, leaves, hum, seconds, out }) {
   }
   const level = Math.sqrt(energy / spoken);
   const bus = Float32Array.from(voice);
-  const paperLevel = level * 10 ** (-13 / 20);
+  const paperLevel = level * 10 ** (paperDb / 20);
   leaves.forEach((p, k) => {
     const x = leaf(k + 1);
     const g = (paperLevel / rms(x)) * (p.gain ?? 1) * (0.8 + 0.2 * Math.sin(k * 2.4));
@@ -56,8 +56,8 @@ export function mix({ lines, leaves, hum, seconds, out }) {
   });
   if (hum) {
     const x = read(hum);
-    // 20 dB under the voice, in and out over a second and a half
-    const g = (level * 10 ** (-20 / 20)) / rms(x.subarray(0, Math.min(n, x.length)));
+    // well under the voice (20 dB by default), in and out over a second and a half
+    const g = (level * 10 ** (humDb / 20)) / rms(x.subarray(0, Math.min(n, x.length)));
     for (let i = 0; i < n; i++) bus[i] += x[i % x.length] * g * Math.min(1, i / (1.5 * RATE), (n - i) / (1.5 * RATE));
   }
   const raw = Buffer.from(bus.buffer);

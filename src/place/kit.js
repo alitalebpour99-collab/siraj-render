@@ -45,7 +45,7 @@ let laid=[];
 /** A new frame begins: its plates are checked against each other. */
 const begin=()=>{laid=[];};
 const font=(s,wt=600)=>`${wt} ${s}px Garamond`;
-function plate(cx,cy,wd,h,a=.94){const box=[cx-wd/2,cy-h/2,cx+wd/2,cy+h/2],bad=plateProblem(box,laid);if(bad)throw new Error(`a plate stands ${bad}: ${box.map(Math.round).join(', ')}`);laid.push(box);c.globalAlpha*=a;c.fillStyle=IVORY;c.beginPath();c.roundRect(cx-wd/2,cy-h/2,wd,h,18);c.fill();c.globalAlpha/=a;c.strokeStyle='rgba(31,92,69,.55)';c.lineWidth=2.5;c.stroke();}
+function plate(cx,cy,wd,h,a=1){const box=[cx-wd/2,cy-h/2,cx+wd/2,cy+h/2],bad=plateProblem(box,laid);if(bad)throw new Error(`a plate stands ${bad}: ${box.map(Math.round).join(', ')}`);laid.push(box);c.globalAlpha*=a;c.fillStyle=IVORY;c.beginPath();c.roundRect(cx-wd/2,cy-h/2,wd,h,18);c.fill();c.globalAlpha/=a;c.strokeStyle='rgba(31,92,69,.55)';c.lineWidth=2.5;c.stroke();}
 const fade=(t,a,b,d=.28)=>cl((t-a)/d)*cl((b-t)/d);
 function line(ws,cx,y,size,t,big){c.font=font(size,big?700:600);const sp=c.measureText(' ').width,tot=ws.reduce((a,q)=>a+c.measureText(q[0]).width,0)+sp*(ws.length-1);let x=cx-tot/2;c.textAlign='left';for(const [q,a,b] of ws){c.fillStyle=t>=a&&t<b+.08?'#b97a14':GREEN;c.fillText(q,x,y);x+=c.measureText(q).width+sp;}c.textAlign='center';}
 /** A line's words in short groups, never one word alone. */
