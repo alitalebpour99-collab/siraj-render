@@ -261,11 +261,11 @@ const JUDGE_SCHEMA = {
 };
 
 /** The same look by Claude (vision, structured output): the Gemini parts turned into Claude content blocks. */
-async function claudeJudge(parts) {
+export async function claudeJudge(parts, schema = JUDGE_SCHEMA) {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const client = new Anthropic();
   const content = parts.map((p) => (p.inlineData ? { type: "image", source: { type: "base64", media_type: p.inlineData.mimeType, data: p.inlineData.data } } : { type: "text", text: p.text }));
-  const res = await client.messages.create({ model: "claude-opus-5-5", max_tokens: 4000, output_config: { effort: "low", format: { type: "json_schema", schema: JUDGE_SCHEMA } }, messages: [{ role: "user", content }] });
+  const res = await client.messages.create({ model: "claude-opus-5-5", max_tokens: 4000, output_config: { effort: "low", format: { type: "json_schema", schema } }, messages: [{ role: "user", content }] });
   if (res.stop_reason === "refusal") throw new Error("claude judge: refused");
   console.log(`qa: Claude judged, ${res.usage?.input_tokens ?? 0} in, ${res.usage?.output_tokens ?? 0} out`);
   return jsonIn(res.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
