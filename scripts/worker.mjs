@@ -28,6 +28,7 @@ const { fetchJob } = await import("./fetch.mjs");
 const { voiceJob } = await import("./voice.mjs");
 const { qariJob } = await import("./qari.mjs");
 const { renderJob } = await import("./render.mjs");
+const { stayOnShare } = await import("./cores.mjs");
 
 const BASE = (process.env.SIRAJ_SOCIAL_URL ?? "").replace(/\/+$/, "");
 const SECRET = process.env.SIRAJ_RENDER_SECRET ?? "";
@@ -94,6 +95,7 @@ const up = (kind) => job.upload.file.replace("<kind>", encodeURIComponent(kind))
 try {
   // a Story (the dhikr of the day) is a short video of its own: drawn and handed in as a video is
   if (!["video", "carousel", "story"].includes(job.kind)) throw new Error(`a ${job.kind} job is not drawn by this renderer`);
+  await stayOnShare();
   await fetchJob(job);
   await voiceJob(job);
   const { qari, reason } = await qariJob(job);
