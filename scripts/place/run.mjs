@@ -12,7 +12,7 @@ import path from "node:path";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/renderer";
 import * as middle from "../../src/place/films/middle.plan.js";
-import { contactSheet, grayFrames, stillness } from "../chiragh/qa.mjs";
+import { claudeJudge, contactSheet, grayFrames, stillness } from "../chiragh/qa.mjs";
 import { gemini, jsonIn, textOf } from "../chiragh/vertex.mjs";
 import { levelFilter, loudness, meets } from "../finish.mjs";
 import { DataChanged, check, same } from "../lib.mjs";
@@ -47,14 +47,37 @@ export function spokenLines(narration, voice) {
 }
 
 const CRITERIA = ["hook: the first frame shows the book in motion and the question can be read at once", "object: one real object carries the whole idea; what happens to it shows what is being said", "movement: the camera and the object move calmly the whole time; nothing stands still like a slide", "legible: every plate and caption is large and clear on a phone, nothing is cut off, nothing covers something important", "light: warm, believable light and materials, like a calm studio film; nothing looks like a toy", "frame: the whole tall picture is used well, no large dead area", "ending: the three answers can be compared at a glance", "respect: calm and respectful; no person, face or figure"];
+const LOOK_SCHEMA = { type: "object", additionalProperties: false, required: ["score", "person_depicted", "issues"], properties: { score: { type: "number" }, person_depicted: { type: "boolean" }, issues: { type: "array", items: { type: "string" } } } };
+/**
+ * Two looks by one judge, the lower one counts: a film that passes only once has not passed. The trial credit's Gemini
+ * refuses for days at a time (403, 22 and 23 Dec 2026), so the next judge then gives both looks, on the same criteria
+ * and the same pass mark. No judge, or half an answer, is no score, and a film without a score is held.
+ */
+export async function twoLooks(judges) {
+  const why = [];
+  for (const [by, ask] of judges) {
+    if (!ask) continue;
+    try {
+      const looks = [await ask(), await ask()];
+      const scores = looks.map((l) => (typeof l?.score === "number" && l.score >= 0 && l.score <= 10 ? l.score : NaN));
+      if (scores.some(Number.isNaN) || looks.some((l) => typeof l.person_depicted !== "boolean")) throw new Error("half an answer");
+      console.log(`place judge: ${by}, ${scores.join(" and ")}`);
+      return { score: Math.min(...scores), looks: scores, by, person: looks.some((l) => l.person_depicted), issues: [...new Set(looks.flatMap((l) => l.issues ?? []))].slice(0, 6) };
+    } catch (e) {
+      why.push(`${by}: ${String(e.message).slice(0, 80)}`);
+      console.log(`place judge: ${why.at(-1)}`);
+    }
+  }
+  throw new Error(`no picture judge answered (${why.join("; ") || "none is set up"})`);
+}
 async function judge(sheet) {
   const style = path.resolve("refs", "place-style.jpg");
   const image = (f) => ({ inlineData: { mimeType: "image/jpeg", data: fs.readFileSync(f).toString("base64") } });
   const parts = [{ text: "Image 1: frames of a film whose look the owner approved (its framing may be improved on)." }, image(style), { text: "Image 2: a contact sheet of a NEW film, one frame a second, left to right, top to bottom." }, image(sheet), { text: `You are a strict short-video art director. Score the NEW film from 0 to 10 with one decimal: 10 is the best explainer Reels there are, 8.5 is good enough to publish, under 7 is weak. Do not round up.\n${CRITERIA.map((c, i) => `${i + 1}. ${c}`).join("\n")}\nReturn JSON only: {"score": number, "person_depicted": boolean, "issues": [short strings]}` }];
-  const looks = [];
-  for (let k = 0; k < 2; k++) looks.push(jsonIn(textOf(await gemini("gemini-3.5-flash", { contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 6000 } }, { what: "place-judge", tries: 5 }))));
-  // the lower of two looks: a film that passes only once has not passed
-  return { score: Math.min(...looks.map((l) => Number(l.score))), looks: looks.map((l) => l.score), person: looks.some((l) => l.person_depicted), issues: [...new Set(looks.flatMap((l) => l.issues ?? []))].slice(0, 6) };
+  return twoLooks([
+    ["gemini-3.5-flash", async () => jsonIn(textOf(await gemini("gemini-3.5-flash", { contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 6000 } }, { what: "place-judge", tries: 5 })))],
+    ["claude-opus-5-5", process.env.ANTHROPIC_API_KEY ? () => claudeJudge(parts, LOOK_SCHEMA) : null],
+  ]);
 }
 
 export async function placeGate({ file, seconds, script, lang, sheet, hear = checkSpoken, look = judge }) {

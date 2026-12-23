@@ -9,7 +9,7 @@ import test from "node:test";
 import * as middle from "../src/place/films/middle.plan.js";
 import { plateProblem } from "../src/place/kit.js";
 import { coresFor } from "./cores.mjs";
-import { DRAW_MAX_MIN, drawMinutes, isPlace, placeGate, spokenLines } from "./place/run.mjs";
+import { DRAW_MAX_MIN, drawMinutes, isPlace, placeGate, spokenLines, twoLooks } from "./place/run.mjs";
 
 const line = (id, seconds, n = 6) => ({ id, seconds, words: Array.from({ length: n }, (_, i) => ({ text: `w${i}`, start: (seconds * i) / n, end: (seconds * (i + 1)) / n })) });
 const voice = (k) => ["hook", "verses", "words", "letters", "end"].map((id, i) => line(id, [3.5, 6, 6, 5.5, 4.2][i] * k));
@@ -86,4 +86,13 @@ test("the gate: passes a moving film; holds it when a check fails, crashes or di
   for (const over of [{ hear: async () => ({ verdict: "could_not_run", why: ["listener is not set up"] }) }, { hear: async () => ({ verdict: "fail" }) }, { hear: async () => { throw new Error("x"); } }, { look: async () => { throw new Error("x"); } }, { look: async () => ({ score: null }) }, { look: async () => ({ score: 8.4 }) }, { look: async () => ({ score: 9, person: true }) }])
     assert.equal((await gate(moving, over)).pass, false);
   assert.equal((await gate(clip("s.mp4", "color=c=beige:s=270x480:r=30"))).pass, false);
+});
+
+test("when the first judge refuses, the second gives both looks; half an answer or no judge is never a pass", async () => {
+  const says = (...l) => { let i = 0; return async () => { const x = l[i++]; if (x instanceof Error) throw x; return { score: x, person_depicted: false, issues: [] }; }; };
+  assert.deepEqual((({ score, by }) => ({ score, by }))(await twoLooks([["a", says(new Error("403"))], ["b", says(9, 8.6)]])), { score: 8.6, by: "b" });
+  assert.equal((await twoLooks([["a", says(8.1, 9)], ["b", says(9.5, 9.5)]])).score, 8.1, "a low score is an answer, the second judge is not asked");
+  assert.equal((await twoLooks([["a", says(9, new Error("403"))], ["b", says(8, 8.8)]])).score, 8, "looks of two judges are not mixed");
+  await assert.rejects(twoLooks([["a", says(new Error("403"))], ["b", null]]), /no picture judge/);
+  for (const bad of [null, "9", 11, NaN]) await assert.rejects(twoLooks([["a", says(9, bad)]]), /no picture judge/);
 });
