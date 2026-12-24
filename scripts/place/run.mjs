@@ -19,9 +19,10 @@ import { levelFilter, loudness, meets } from "../finish.mjs";
 import { DataChanged, check, same } from "../lib.mjs";
 import { manifestOf } from "../manifest.mjs";
 import { checkSpoken, nextStep, panelList } from "./listener-client.mjs";
+import { drawInParts, standAside } from "./parts.mjs";
 import { mix } from "./sound.mjs";
 
-/** The server's hard limit for a job is 180 minutes; sound, checks and uploads need the rest. */
+/** Minutes of drawing alone. The server's hard limit for a job is 240, the time it stands aside for others included. */
 export const DRAW_MAX_MIN = 150;
 /** Minutes the whole drawing will take, told from the pictures drawn so far; null while it is too early to tell. */
 export const drawMinutes = (seconds, progress) => (progress < 0.12 ? null : seconds / 60 / progress);
@@ -151,18 +152,23 @@ export async function placeJob(job, { stills = false } = {}) {
   const serveUrl = await bundle({ entryPoint: path.resolve("src/index.ts"), publicDir: path.resolve("public"), outDir: path.resolve("bundle"), enableCaching: false });
   const common = { serveUrl, inputProps, timeoutInMilliseconds: 180000, chromiumOptions: { gl: process.env.RENDER_GL || "swangle" }, logLevel: "warn" };
   const composition = await selectComposition({ ...common, id: "place" });
-  const draw = async (output, frameRange) => {
-    let last = -1, slow = null;
+  const total = composition.durationInFrames;
+  const draw = async (output, frameRange, before = null) => {
+    const n = frameRange[1] - frameRange[0] + 1;
+    let last = before ? Math.floor((before.pictures / total) * 10) : 10, slow = null;
+    if (before && !before.pictures) last = -1;
     const began = Date.now(), { cancelSignal, cancel } = makeCancelSignal();
-    const onProgress = ({ progress }) => {
-      const step = Math.floor(progress * 10), min = frameRange ? null : drawMinutes((Date.now() - began) / 1000, progress);
+    const onProgress = ({ progress: part }) => {
+      if (!before) return;
+      const progress = (before.pictures + part * n) / total, spent = before.seconds + (Date.now() - began) / 1000;
+      const step = Math.floor(progress * 10), min = drawMinutes(spent, progress);
       if (step > last) console.log(`${job.id}: ${step * 10}%${min ? `, ${Math.round(min)} min in all` : ""}`);
       last = Math.max(last, step);
       // hours of drawing that nobody would receive: stop now, not at the limit
-      if (min && drawingStops((Date.now() - began) / 1000, progress) && !slow) { slow = min; cancel(); }
+      if (min && drawingStops(spent, progress) && !slow) { slow = min; cancel(); }
     };
     try {
-      return await renderMedia({ ...common, composition, codec: "h264", crf: 16, x264Preset: "veryfast", pixelFormat: "yuv420p", imageFormat: "jpeg", jpegQuality: 94, muted: true, concurrency: 1, outputLocation: output, cancelSignal, ...(frameRange ? { frameRange } : {}), onProgress });
+      return await renderMedia({ ...common, composition, codec: "h264", crf: 16, x264Preset: "veryfast", pixelFormat: "yuv420p", imageFormat: "jpeg", jpegQuality: 94, muted: true, concurrency: 1, outputLocation: output, cancelSignal, frameRange, onProgress });
     } catch (e) {
       throw slow ? new Error(`drawing would take ${Math.round(slow)} minutes, the limit is ${DRAW_MAX_MIN}`) : e;
     }
@@ -195,7 +201,9 @@ export async function placeJob(job, { stills = false } = {}) {
   const laid = await soundFirst({ lay, script, lang: props.lang, arabic: hasArabic(plan, script, props.lang) });
 
   const mute = path.join(out, `${job.id}.mute.mp4`);
-  await draw(mute);
+  const drawn = await drawInParts({ draw, total, output: mute });
+  console.log(`${job.id}: drawn in ${Math.round(drawn.minutes)} min, ${drawn.parts} parts`);
+  await standAside();
   const file = path.join(out, `${job.id}.mp4`);
   // the very sound that was heard goes into the film, not a second encoding of it
   execFileSync("ffmpeg", ["-y", "-v", "error", "-i", mute, "-i", tone, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-maxrate", "5500k", "-bufsize", "11000k", "-pix_fmt", "yuv420p", "-profile:v", "high", "-c:a", "copy", "-shortest", "-movflags", "+faststart", file]);
