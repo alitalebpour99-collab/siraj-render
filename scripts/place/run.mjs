@@ -25,6 +25,13 @@ import { mix } from "./sound.mjs";
 export const DRAW_MAX_MIN = 150;
 /** Minutes the whole drawing will take, told from the pictures drawn so far; null while it is too early to tell. */
 export const drawMinutes = (seconds, progress) => (progress < 0.12 ? null : seconds / 60 / progress);
+/**
+ * Whether drawing stops now. What the first pictures tell is far too high: on 23 Dec 2026 a film that took 76 minutes was
+ * told as 112 at 20 % and 110 at half (starting up counts, and the first scenes are the heavy ones), and on 24 Dec the next one was stopped
+ * at 12 % for «150 minutes». So the clock itself decides at DRAW_MAX_MIN, and a forecast stops the drawing only from
+ * 30 % on and when it is hopeless even after that error (half as much again as the limit).
+ */
+export const drawingStops = (seconds, progress) => seconds / 60 >= DRAW_MAX_MIN || (progress >= 0.3 && drawMinutes(seconds, progress) > 1.5 * DRAW_MAX_MIN);
 
 export const PASS_SCORE = 8.5;
 const STILL_MAX = 2.5;
@@ -152,7 +159,7 @@ export async function placeJob(job, { stills = false } = {}) {
       if (step > last) console.log(`${job.id}: ${step * 10}%${min ? `, ${Math.round(min)} min in all` : ""}`);
       last = Math.max(last, step);
       // hours of drawing that nobody would receive: stop now, not at the limit
-      if (min > DRAW_MAX_MIN && !slow) { slow = min; cancel(); }
+      if (min && drawingStops((Date.now() - began) / 1000, progress) && !slow) { slow = min; cancel(); }
     };
     try {
       return await renderMedia({ ...common, composition, codec: "h264", crf: 16, x264Preset: "veryfast", pixelFormat: "yuv420p", imageFormat: "jpeg", jpegQuality: 94, muted: true, concurrency: 1, outputLocation: output, cancelSignal, ...(frameRange ? { frameRange } : {}), onProgress });
