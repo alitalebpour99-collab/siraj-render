@@ -9,7 +9,7 @@ import test from "node:test";
 import * as middle from "../src/place/films/middle.plan.js";
 import { plateProblem } from "../src/place/kit.js";
 import { coresFor } from "./cores.mjs";
-import { hasArabic, DRAW_MAX_MIN, drawMinutes, isPlace, placeGate, soundFirst, spokenLines, twoLooks } from "./place/run.mjs";
+import { hasArabic, DRAW_MAX_MIN, drawingStops, drawMinutes, isPlace, placeGate, soundFirst, spokenLines, twoLooks } from "./place/run.mjs";
 
 const line = (id, seconds, n = 6) => ({ id, seconds, words: Array.from({ length: n }, (_, i) => ({ text: `w${i}`, start: (seconds * i) / n, end: (seconds * (i + 1)) / n })) });
 const voice = (k) => ["hook", "verses", "words", "letters", "end"].map((id, i) => line(id, [3.7, 3.9, 4.6, 7, 2][i] * k));
@@ -68,6 +68,14 @@ test("22 December: a film that needs 220 minutes is stopped early, one that need
   assert.equal(drawMinutes(60, 0.05), null, "too early to tell");
   assert.ok(drawMinutes(33 * 60, 0.15) > DRAW_MAX_MIN);
   assert.ok(drawMinutes(14 * 60, 0.15) < DRAW_MAX_MIN);
+});
+
+test("24 December: a first forecast that is far too high does not stop a film; the clock and a hopeless pace do", () => {
+  // 23 Dec, a film that was done after 76 minutes: what was forecast at each tenth
+  for (const [at, told] of [[0.2, 112], [0.3, 116], [0.4, 112], [0.5, 110], [0.9, 84]]) assert.equal(drawingStops(told * 60 * at, at), false, `${at}`);
+  assert.equal(drawingStops(150 * 60 * 0.121, 0.121), false, "24 Dec: stopped at 12 % for 150 minutes");
+  assert.equal(drawingStops(DRAW_MAX_MIN * 60, 0.9), true, "the limit itself stays");
+  assert.equal(drawingStops(240 * 60 * 0.3, 0.3), true, "hopeless: no need to wait for the limit");
 });
 
 test("a render stays on as many cores as it may use, the least busy ones", () => {
