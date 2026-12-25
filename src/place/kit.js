@@ -15,9 +15,10 @@ export const texOf=(c,srgb=true)=>{const t=new THREE.CanvasTexture(c);if(srgb)t.
 export function room({seed=7,hour=-.62,lattice:LS=9}={}){
 const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 const gl=document.createElement('canvas');gl.width=W;gl.height=H;
-const R=new THREE.WebGLRenderer({canvas:gl,antialias:true,preserveDrawingBuffer:true});R.setPixelRatio(1);R.setSize(W,H,false);R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.toneMapping=THREE.NeutralToneMapping;R.toneMappingExposure=1.02;
+// Without a graphics driver (the tests in Node) the geometry, the camera and the plates still run; nothing is drawn.
+const dry=Boolean(globalThis.SIRAJ_DRY),R=dry?{shadowMap:{},setPixelRatio(){},setSize(){},render(){}}:new THREE.WebGLRenderer({canvas:gl,antialias:true,preserveDrawingBuffer:true});R.setPixelRatio(1);R.setSize(W,H,false);R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.toneMapping=THREE.NeutralToneMapping;R.toneMappingExposure=1.02;
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,W/H,.1,60);scene.background=new THREE.Color('#efe6d2');scene.fog=new THREE.Fog('#efe6d2',9,19);
-scene.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),.04).texture;scene.environmentIntensity=.5;
+if(!dry)scene.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),.04).texture;scene.environmentIntensity=.5;
 const add=(g,m,x=0,y=0,z=0,p=scene)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o;};
 const stone=texOf(canvas(1024,1024,(x)=>{x.fillStyle='#ece5d6';x.fillRect(0,0,1024,1024);for(let i=0;i<2600;i++){x.fillStyle=`rgba(${rnd()>.5?'255,250,235':'150,125,90'},${.02+.035*rnd()})`;x.beginPath();x.ellipse(rnd()*1024,rnd()*1024,4+rnd()*50,2+rnd()*18,rnd()*3,0,7);x.fill();}}));stone.wrapS=stone.wrapT=THREE.RepeatWrapping;stone.repeat.set(9,9);
 const floor=add(new THREE.PlaneGeometry(80,80),new THREE.MeshStandardMaterial({map:stone,roughness:.92}),0,-.42,0);floor.rotation.x=-Math.PI/2;floor.castShadow=false;
@@ -39,13 +40,20 @@ export function plateProblem(r,others=[]){const [x0,y0,x1,y1]=r;
 if(x0<SAFE.left||x1>SAFE.right||y0<SAFE.top||y1>SAFE.bottom)return 'outside the safe part of the screen';
 if(y1>SAFE.buttonsFrom&&x1>SAFE.buttonsLeft)return 'under the buttons of the app';
 if(others.some(([a,b,c,d])=>x0<c&&a<x1&&y0<d&&b<y1))return 'on top of another plate';return null;}
-/** Plates, letters and the captions that follow the voice, on the 2D canvas `c`. */
-export function letters(c){
+/** How far a plate stays away from the Quran's text, in pixels. */
+export const TEXT_MARGIN=12;
+/**
+ * No plate over the Arabic text of the Quran, not for one frame (rule of 25 Dec 2026). `text` are points of the page's text
+ * block as they stand on the screen, close enough together that no plate fits between them.
+ */
+export const onQuran=([x0,y0,x1,y1],text)=>text.some(([x,y])=>x>x0-TEXT_MARGIN&&x<x1+TEXT_MARGIN&&y>y0-TEXT_MARGIN&&y<y1+TEXT_MARGIN);
+/** Plates, letters and the captions that follow the voice, on the 2D canvas `c`. `text` gives the frame's points of Quran text. */
+export function letters(c,{text=()=>[]}={}){
 let laid=[];
 /** A new frame begins: its plates are checked against each other. */
 const begin=()=>{laid=[];};
 const font=(s,wt=600)=>`${wt} ${s}px Garamond`;
-function plate(cx,cy,wd,h,a=1){const box=[cx-wd/2,cy-h/2,cx+wd/2,cy+h/2],bad=plateProblem(box,laid);if(bad)throw new Error(`a plate stands ${bad}: ${box.map(Math.round).join(', ')}`);laid.push(box);c.globalAlpha*=a;c.fillStyle=IVORY;c.beginPath();c.roundRect(cx-wd/2,cy-h/2,wd,h,18);c.fill();c.globalAlpha/=a;c.strokeStyle='rgba(31,92,69,.55)';c.lineWidth=2.5;c.stroke();}
+function plate(cx,cy,wd,h,a=1){const box=[cx-wd/2,cy-h/2,cx+wd/2,cy+h/2],bad=plateProblem(box,laid);if(bad)throw new Error(`a plate stands ${bad}: ${box.map(Math.round).join(', ')}`);if(onQuran(box,text()))throw new Error(`a plate stands on the text of the Quran: ${box.map(Math.round).join(', ')}`);laid.push(box);c.globalAlpha*=a;c.fillStyle=IVORY;c.beginPath();c.roundRect(cx-wd/2,cy-h/2,wd,h,18);c.fill();c.globalAlpha/=a;c.strokeStyle='rgba(31,92,69,.55)';c.lineWidth=2.5;c.stroke();}
 const fade=(t,a,b,d=.28)=>cl((t-a)/d)*cl((b-t)/d);
 function line(ws,cx,y,size,t,big){c.font=font(size,big?700:600);const sp=c.measureText(' ').width,tot=ws.reduce((a,q)=>a+c.measureText(q[0]).width,0)+sp*(ws.length-1);let x=cx-tot/2;c.textAlign='left';for(const [q,a,b] of ws){c.fillStyle=t>=a&&t<b+.08?'#b97a14':GREEN;c.fillText(q,x,y);x+=c.measureText(q).width+sp;}c.textAlign='center';}
 /** A line's words in short groups, never one word alone. */

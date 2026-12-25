@@ -7,7 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import * as middle from "../src/place/films/middle.plan.js";
-import { plateProblem } from "../src/place/kit.js";
+import { create } from "../src/place/films/middle.js";
+import { onQuran, plateProblem } from "../src/place/kit.js";
+import { dryRun } from "./place/dry.mjs";
 import { coresFor } from "./cores.mjs";
 import { hasArabic, DRAW_MAX_MIN, drawingStops, drawMinutes, isPlace, placeGate, soundFirst, spokenLines, twoLooks } from "./place/run.mjs";
 
@@ -143,4 +145,29 @@ test("the listener is told every time whether there is Arabic; a recitation alwa
   const wrong = await gate(moving, { hear: async () => ({ verdict: "fail", problems: [{ second: 3, expected: "cave", heard: "gave" }] }) });
   assert.match(wrong.hard.join(" "), /cave.*gave/);
   assert.deepEqual([hasArabic({}, "the word وليتلطف", "en"), hasArabic({}, "plain", "en"), hasArabic({ RECITES: true }, "x", "fa"), hasArabic({}, "سلام", "fa")], [true, false, true, false]);
+});
+
+// 25 Dec 2026: in the first film of this look the counter plate and the captions lay on lines of the page.
+test("no plate and no caption ever lies on the text of the Quran: every frame, quick and slow voice", () => {
+  // stand-in pages: only the place of the text block matters here, not its words
+  const page = (s, a, n) => [s, a, Array.from({ length: n }, () => "\u0628\u0628\u0628\u0628").join(" ")];
+  const pageText = Object.fromEntries(middle.SHOWN.map((p) => [p, [page(2, p, 110)]]));
+  pageText[302] = [page(18, 76, 20), page(18, 77, 24), page(18, 78, 60)];
+  pageText[301] = [page(18, 70, 70), page(18, 73, 10), page(18, 74, 25)];
+  pageText[375] = [page(26, 185, 12), page(26, 186, 9), page(26, 187, 11), page(26, 188, 80)];
+  const said = { hook: "The Quran has three middles. Which one? It depends what you count.", verses: "By verses, it lies between verse 186 and verse 187 of Surah 26.", words: "By words, it is this one: word 38,900 of 77,800.", letters: "By letters, it is this one: letter 165,355. Each count has", end: "its own rule. Counted from the Tanzil text." };
+  for (const k of [0.8, 1, 1.3]) {
+    const lines = middle.placed(Object.entries(said).map(([id, text], i) => { const w = text.split(" "), sec = [3.7, 3.9, 4.6, 7, 2.6][i] * k; return { id, seconds: sec, words: w.map((x, j) => ({ text: x, start: (sec * j) / w.length, end: (sec * (j + 1)) / w.length })) }; }));
+    const data = { numbers: { verses: 6236, words: 77800, letters: 330709, byVerse: ["26:186", "26:187"], byWord: "18:77", wordAt: 38900, byLetter: "18:73", letterAt: 165355 }, inVerse: { word: 9, letter: 19 }, pageText, marks: { verses: 375, words: 302, letters: 301 }, lines };
+    let seen = 0;
+    const run = dryRun(create, data, (t, points) => { seen += points.length > 100 ? 1 : 0; });
+    assert.equal(seen, run.frames, "the text is looked for in every frame");
+    assert.deepEqual(run.faults, [], `voice at ${k}`);
+  }
+});
+
+test("a plate on a line of the page is a fault, one beside it is not", () => {
+  const text = [[400, 900], [470, 900], [400, 975]];
+  assert.equal(onQuran([300, 850, 500, 950], text), true);
+  assert.equal(onQuran([300, 700, 500, 880], text), false);
 });
