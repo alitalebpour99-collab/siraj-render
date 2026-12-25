@@ -132,12 +132,12 @@ function hud(r,t,s){begin();c.textBaseline='middle';c.textAlign='center';
  // the question, word by word, is the hook's caption
  const h=L[0].w;const he=h.at(-1)[2]+.22;if(r<he){const a=cl((he-r)/.25);c.globalAlpha=a;const rows=[h.slice(0,3),h.slice(3,5)];const sub=h.slice(5);c.font=font(112,700);const wd=Math.max(...rows.map(r=>c.measureText(r.map(q=>q[0]).join(' ')).width))+76;const more=r>sub[0][1]-.1;c.font=font(50);const ws=more?c.measureText(sub.map(q=>q[0]).join(' ')).width+70:0;plate(500,more?390:346,Math.max(wd,ws),more?372:284);rows.forEach((row,i)=>line(row,500,284+i*120,112,r,true));if(more)line(sub,500,522,50,r);c.globalAlpha=1;}
  else captions(L.slice(1),r,528);
- // the answer: what is counted, a counter that runs to it, and where it stands
+ // the answer: what is counted, a counter that runs to it, and where it stands (the place only once the counter has landed)
  const card=(a,b,top,big,small,sign)=>{const al=fade(t,a,b);if(al<=0)return;c.globalAlpha=al;c.font=font(118,700);const w1=c.measureText(big).width;c.font=font(50,600);const w2=c.measureText(small).width,wd=Math.max(w1,w2,430)+120+(sign?150:0),dx=sign?-75:0;plate(500,332,wd,256);c.fillStyle='#9a6512';c.font=font(50,700);c.fillText(top,500+dx,244);c.fillStyle=GREEN;c.font=font(118,700);c.fillText(big,500+dx,334);c.fillStyle='#4d3f2c';c.font=font(50,600);c.fillText(small,500+dx,424);if(sign){c.fillStyle='#c2582a';c.font='150px AmiriQ';c.fillText(sign,500+wd/2-120,322);}c.globalAlpha=1;};
  const run=(a,id,n)=>K(n*(1-Math.pow(1-cl((t-a)/Math.max(.6,LAND[id]-a)),3)));
  card(5.0,8.3,'BY VERSES',`${N.byVerse[0].split(':')[1]} | ${N.byVerse[1].split(':')[1]}`,`Surah ${N.byVerse[0].split(':')[0]}: ${K(N.verses/2)} before, ${K(N.verses/2)} after`);
- card(9.9,13.6,'BY WORDS',run(9.9,'words',N.wordAt),`word in ${N.byWord}, of ${K(N.words)}`);
- card(14.2,18.9,'BY LETTERS',run(14.2,'letters',N.letterAt),`letter in ${N.byLetter}, of ${K(N.letters)}`,t>15.6?LB.letter:null);
+ card(9.9,13.6,'BY WORDS',run(9.9,'words',N.wordAt),t<LAND.words?`counting ${K(N.words)} words`:`word in ${N.byWord}, of ${K(N.words)}`);
+ card(14.2,18.9,'BY LETTERS',run(14.2,'letters',N.letterAt),t<LAND.letters?`counting ${K(N.letters)} letters`:`letter in ${N.byLetter}, of ${K(N.letters)}`,t>15.6?LB.letter:null);
  const al=fade(t,19.15,23.45,.35);if(al>0){c.globalAlpha=al;plate(500,332,900,256);const r=[['Verses','Kufan count',`${N.byVerse[0]} | ${N.byVerse[1].split(':')[1]}`,'#1c7a55'],['Words','pieces with a letter',N.byWord,'#a86a0c'],['Letters','no vowel marks',N.byLetter,'#c2582a']];r.forEach(([a,b,d,col],i)=>{const y=240+i*64;c.textAlign='left';c.font=font(56,700);c.fillStyle=col;c.fillText(a,88,y);c.font=font(40,600);c.fillStyle='#4d3f2c';c.fillText(b,300,y+5);c.textAlign='right';c.font=font(56,700);c.fillStyle=col;c.fillText(d,912,y);});c.textAlign='center';c.font=font(38,600);c.fillStyle='#4d3f2c';c.fillText('opening basmalas not counted',500,430);c.globalAlpha=1;}
 }
 /** Draws frame `f` and returns the canvas; `sub` pictures are laid over each other for a soft motion blur. */
