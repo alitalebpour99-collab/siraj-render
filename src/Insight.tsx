@@ -1281,7 +1281,7 @@ const EndView: React.FC<ViewProps> = ({ p, s }) => {
   const tr = p.recite && p.recite.ayahs.length === 1 && p.format !== "every-letter" ? p.recite.translation : null;
   if (flags.lamp) {
     // the lamp style (review of 2026-11-14): the sources as one line large enough to read; the
-    // publisher's titles, the licence and the «synthetic voice» label are in the caption
+    // publisher's titles, the licence and the narrator's credit are in the caption
     const qariName = p.qari ? (fa ? (QARI_FA[p.qari.recitationId] ?? null) : p.qari.reciter.name) : null;
     const tafsirWork = p.format === "word-choice" ? ((p.data.tafsirSource as { work?: string } | undefined)?.work ?? null) : null;
     const line = fa

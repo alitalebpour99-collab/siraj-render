@@ -133,8 +133,8 @@ const WW = {
     translation: "Translation",
     recitation: "Recitation",
     reading: "Reading",
-    voice: "synthetic voice · it reads the narration only",
-    plainVoice: "synthetic voice",
+    voice: "the narrator reads the narration only",
+    plainVoice: "Siraj's narrator",
     announced: (who: string) => `As announced by ${who}`,
   },
   fa: {
@@ -145,12 +145,12 @@ const WW = {
     translation: "ترجمه",
     recitation: "تلاوت",
     reading: "خوانش",
-    voice: "صدای مصنوعی؛ فقط متن راوی را می‌خواند",
-    plainVoice: "صدای مصنوعی",
+    voice: "راوی فقط متن خودش را می‌خواند",
+    plainVoice: "راوی سراج",
     announced: (who: string) => `بنا بر اعلام ${who}`,
   },
 };
-const TR_VOICE = "صدای مصنوعی؛ فقط فارسی را می‌خواند";
+const TR_VOICE = "راوی فقط فارسی را می‌خواند";
 
 /** The foot's source line: the service's spoken source line when the job has one (shown as said), else the book and its publisher. */
 const sourceLine = (p: WaitingProps, s: WaitSource) => p.narration.find((l) => l.id === "src")?.show ?? `${s.title} · ${s.publisher}`;
